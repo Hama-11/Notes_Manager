@@ -13,6 +13,8 @@ use App\Http\Controllers\StudentAverageController;
 use App\Http\Controllers\AcademicResultController;
 use App\Http\Controllers\NoteClaimController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\NotificationController;
 
 
 Route::post('/login',[AuthController::class, 'login']);
@@ -50,6 +52,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/claims/{id}/resolve', [NoteClaimController::class, 'resolve']);
     Route::get('/results/students/{studentId}/semesters/{semester}', [AcademicResultController::class, 'studentSummary']);
     Route::get('/dashboard/stats', [DashboardController::class, 'stats']);
+    Route::get('/profile', [ProfileController::class, 'show']);
+    Route::post('/profile', [ProfileController::class, 'update']);
+    Route::get('/notifications', [NotificationController::class, 'index']);
     
     Route::post('/logout', [AuthController::class, 'logout']);
 });

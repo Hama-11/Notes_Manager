@@ -14,6 +14,7 @@ function Register() {
     password_confirmation: "",
     role: "student",
   });
+  const [profilePicture, setProfilePicture] = useState(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
@@ -33,8 +34,20 @@ function Register() {
       return;
     }
 
+    if ((formData.role === "student" || formData.role === "professor") && !profilePicture) {
+      setError("La photo de profil est obligatoire pour étudiant/professeur.");
+      setIsLoading(false);
+      return;
+    }
+
     try {
-      const response = await api.post("/register", formData);
+      const payload = new FormData();
+      Object.entries(formData).forEach(([k, v]) => payload.append(k, v));
+      if (profilePicture) payload.append("profile_picture", profilePicture);
+
+      const response = await api.post("/register", payload, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
       localStorage.setItem("token", response.data.token);
       localStorage.setItem("user", JSON.stringify(response.data.user));
       navigate("/");
@@ -236,6 +249,25 @@ function Register() {
             required
             icon={<Lock size={18} />}
           />
+          <div>
+            <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
+              Photo de profil {(formData.role === "student" || formData.role === "professor") ? "*" : ""}
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => setProfilePicture(e.target.files?.[0] || null)}
+              style={{
+                width: "100%",
+                padding: "12px 14px",
+                fontSize: "14px",
+                borderRadius: "10px",
+                border: "1.5px solid #e5e7eb",
+                backgroundColor: "#ffffff",
+              }}
+              required={formData.role === "student" || formData.role === "professor"}
+            />
+          </div>
 
           <Button type="submit" fullWidth isLoading={isLoading}>
             S'inscrire

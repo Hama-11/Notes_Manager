@@ -12,13 +12,74 @@ import {
   Shield,
   FileText,
   GraduationCap,
+  Bell,
+  Edit3,
 } from "lucide-react";
 import { useState } from "react";
 import Badge from "./Badge";
+import api from "../services/api";
 
 function Layout({ children, user, onLogout, title }) {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [form, setForm] = useState({
+    name: user?.name || "",
+    email: user?.email || "",
+    password: "",
+    password_confirmation: "",
+    phone: user?.phone || "",
+    department: user?.department || "",
+    address: user?.address || "",
+    specialization: user?.specialization || "",
+    office_hours: user?.office_hours || "",
+    bio: user?.bio || "",
+  });
+  const [profilePicture, setProfilePicture] = useState(null);
+
+  const loadNotifications = async () => {
+    try {
+      const res = await api.get("/notifications");
+      setNotifications(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error("Error loading notifications:", err);
+      setNotifications([]);
+    }
+  };
+
+  const toggleNotifications = async () => {
+    const next = !notificationsOpen;
+    setNotificationsOpen(next);
+    if (next) {
+      await loadNotifications();
+    }
+  };
+
+  const saveProfile = async (e) => {
+    e.preventDefault();
+    setLoadingProfile(true);
+    try {
+      const data = new FormData();
+      Object.entries(form).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== "") data.append(key, value);
+      });
+      if (profilePicture) data.append("profile_picture", profilePicture);
+
+      const res = await api.post("/profile", data, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      localStorage.setItem("user", JSON.stringify(res.data));
+      setEditingProfile(false);
+      window.location.reload();
+    } catch (err) {
+      alert(err?.response?.data?.message || "Erreur mise a jour profil");
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
 
   const handleLogout = () => {
     onLogout();
@@ -28,6 +89,7 @@ function Layout({ children, user, onLogout, title }) {
   const getNavItems = () => {
     const items = [
       { to: "/", icon: LayoutDashboard, label: "Tableau de bord" },
+      { to: "/profile", icon: User, label: "Mon Profil" },
       { to: "/modules", icon: BookOpen, label: "Modules" },
       { to: "/notes", icon: ClipboardList, label: "Notes" },
       { to: "/average", icon: Calculator, label: "Moyennes" },
@@ -276,6 +338,7 @@ function Layout({ children, user, onLogout, title }) {
       case "/professors": return "Gestion des Professeurs";
       case "/admins": return "Gestion des Admins";
       case "/claims": return "Gestion des Reclamations";
+      case "/profile": return "Mon Profil";
       case "/transcript": return "Relevé de Notes";
       default: return "Tableau de Bord";
     }
@@ -342,7 +405,11 @@ function Layout({ children, user, onLogout, title }) {
           {sidebarOpen && (
             <div style={userInfoStyles}>
               <div style={userAvatarStyles}>
-                <User size={18} />
+                {user?.profile_picture ? (
+                  <img src={user.profile_picture} alt="avatar" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "10px" }} />
+                ) : (
+                  <User size={18} />
+                )}
               </div>
               <div style={userDetailsStyles}>
                 <span style={userNameStyles}>
@@ -352,7 +419,27 @@ function Layout({ children, user, onLogout, title }) {
                   {user?.role || "guest"}
                 </Badge>
               </div>
+              <button
+                onClick={() => setEditingProfile((v) => !v)}
+                style={{ border: "none", background: "transparent", cursor: "pointer", color: "#64748b" }}
+                title="Modifier profil"
+              >
+                <Edit3 size={16} />
+              </button>
             </div>
+          )}
+          {sidebarOpen && editingProfile && (
+            <form onSubmit={saveProfile} style={{ display: "grid", gap: "8px", marginBottom: "12px" }}>
+              <input placeholder="Nom" value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #e5e7eb" }} />
+              <input placeholder="Email" type="email" value={form.email} onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #e5e7eb" }} />
+              <input placeholder="Telephone" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #e5e7eb" }} />
+              <input placeholder="Nouveau mot de passe" type="password" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #e5e7eb" }} />
+              <input placeholder="Confirmer mot de passe" type="password" value={form.password_confirmation} onChange={(e) => setForm((p) => ({ ...p, password_confirmation: e.target.value }))} style={{ padding: "9px", borderRadius: "8px", border: "1px solid #e5e7eb" }} />
+              <input type="file" accept="image/*" onChange={(e) => setProfilePicture(e.target.files?.[0] || null)} />
+              <button type="submit" disabled={loadingProfile} style={{ padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", background: "#eef2ff", cursor: "pointer" }}>
+                {loadingProfile ? "Sauvegarde..." : "Mettre a jour profil"}
+              </button>
+            </form>
           )}
           <button
             onClick={handleLogout}
@@ -402,6 +489,28 @@ function Layout({ children, user, onLogout, title }) {
             </h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <div style={{ position: "relative" }}>
+              <button
+                onClick={toggleNotifications}
+                style={{ ...toggleButtonStyles, width: "40px", height: "40px" }}
+                title="Notifications"
+              >
+                <Bell size={18} />
+              </button>
+              {notificationsOpen && (
+                <div style={{ position: "absolute", right: 0, top: "48px", width: "340px", maxHeight: "360px", overflowY: "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 10px 25px rgba(0,0,0,0.08)", padding: "10px", zIndex: 200 }}>
+                  <div style={{ fontWeight: 600, marginBottom: "8px" }}>Notifications</div>
+                  {notifications.length === 0 ? (
+                    <div style={{ color: "#94a3b8", fontSize: "13px" }}>Aucune notification</div>
+                  ) : notifications.map((n) => (
+                    <div key={n.id} style={{ padding: "8px", borderBottom: "1px solid #f1f5f9" }}>
+                      <div style={{ fontSize: "13px", color: "#1e293b" }}>{n.text}</div>
+                      <div style={{ fontSize: "11px", color: "#94a3b8" }}>{n.time}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <Badge variant={getRoleBadgeVariant(user?.role)}>
               {user?.role === "admin" && "Administrateur"}
               {(user?.role === "teacher" || user?.role === "professor") && "Professeur"}

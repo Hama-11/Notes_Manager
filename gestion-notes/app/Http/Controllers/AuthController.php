@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 class AuthController extends Controller
 {
@@ -16,9 +17,10 @@ class AuthController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255|unique:users,email',
             'username' => 'nullable|string|max:50|unique:users,username',
-            'password' => 'required|string|min:8',
+            'password' => 'required|string|min:8|confirmed',
             'role' => 'nullable|in:admin,professor,student,teacher',
             'semester' => 'nullable|in:S1,S2',
+            'profile_picture' => 'nullable|image|max:4096',
         ]);
 
         $role = $validated['role'] ?? 'student';
@@ -41,6 +43,17 @@ class AuthController extends Controller
 
         if (Schema::hasColumn('users', 'semester')) {
             $data['semester'] = $role === 'student' ? ($validated['semester'] ?? 'S1') : null;
+        }
+
+        if (in_array($role, ['student', 'professor'], true) && !$request->hasFile('profile_picture')) {
+            return response()->json([
+                'message' => 'La photo de profil est obligatoire pour etudiant/professeur.',
+            ], 422);
+        }
+
+        if ($request->hasFile('profile_picture') && Schema::hasColumn('users', 'profile_picture')) {
+            $path = $request->file('profile_picture')->store('profiles', 'public');
+            $data['profile_picture'] = Storage::url($path);
         }
 
         try {

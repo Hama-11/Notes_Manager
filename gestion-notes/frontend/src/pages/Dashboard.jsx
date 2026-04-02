@@ -36,6 +36,8 @@ function Dashboard({ user, onLogout, content }) {
         return "Relevé de Notes";
       case "/claims":
         return "Gestion des Reclamations";
+      case "/profile":
+        return "Mon Profil";
       default:
         return "Tableau de Bord";
     }

@@ -8,6 +8,7 @@ import Average from "./pages/Average";
 import Admin from "./pages/Admin";
 import Transcript from "./pages/Transcript";
 import Claims from "./pages/Claims";
+import Profile from "./pages/Profile";
 import StudentManagement from "./pages/actors/StudentManagement";
 import ProfessorManagement from "./pages/actors/ProfessorManagement";
 import AdminManagement from "./pages/actors/AdminManagement";
@@ -872,6 +873,18 @@ function App() {
               ) : (
                 <Navigate to="/" replace />
               )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <Dashboard
+                user={user}
+                onLogout={handleLogout}
+                content={<Profile user={user} />}
+              />
             </ProtectedRoute>
           }
         />
