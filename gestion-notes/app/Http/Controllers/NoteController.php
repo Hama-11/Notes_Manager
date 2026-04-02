@@ -24,11 +24,26 @@ class NoteController extends Controller
         $this->authorize('create', Note::class);
         $semester = strtoupper((string) $request->query('semester', ''));
         $department = trim((string) $request->query('department', ''));
+        $moduleId = (int) $request->query('module_id', 0);
+        $groupClass = trim((string) $request->query('group_class', ''));
+        $user = $request->user();
 
         $query = User::query()
             ->where('role', 'student')
-            ->select(['id', 'name', 'email', 'department'])
+            ->select(['id', 'name', 'email', 'department', 'group_class', 'semester'])
             ->orderBy('name');
+
+        if ($moduleId > 0) {
+            $module = Module::query()->findOrFail($moduleId);
+
+            if ($user->role === 'professor' && (int) $module->teacher_id !== (int) $user->id) {
+                return response()->json(['message' => 'Non autorise.'], 403);
+            }
+
+            if (!empty($module->semester)) {
+                $query->where('semester', strtoupper((string) $module->semester));
+            }
+        }
 
         if (in_array($semester, ['S1', 'S2'], true)) {
             $query->where('semester', $semester);
@@ -36,6 +51,10 @@ class NoteController extends Controller
 
         if ($department !== '') {
             $query->where('department', $department);
+        }
+
+        if ($groupClass !== '') {
+            $query->where('group_class', $groupClass);
         }
 
         return $query->get();
@@ -90,9 +109,25 @@ class NoteController extends Controller
             }
         }
 
-        $note = new Note($data);
+        $module = Module::findOrFail($data['module_id']);
+        $existing = Note::query()
+            ->where('student_id', $data['student_id'])
+            ->where('module_id', $data['module_id'])
+            ->first();
+
+        $note = $existing ?: new Note();
+        $note->student_id = $data['student_id'];
+        $note->module_id = $data['module_id'];
+        $note->cc = $data['cc'] ?? null;
+        $note->tp = $data['tp'] ?? null;
+        $note->ds = $data['ds'] ?? null;
+        $note->retake_ds = $data['retake_ds'] ?? null;
+
+        // Toute modification enseignant/admin repasse en circuit de validation.
         $note->status = 'saisi';
-        $note->setRelation('module', Module::findOrFail($data['module_id']));
+        $note->validated_at = null;
+        $note->published_at = null;
+        $note->setRelation('module', $module);
         $note->note = $this->calc->computeFinal($note);
         $note->save();
 

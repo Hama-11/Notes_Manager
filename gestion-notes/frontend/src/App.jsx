@@ -382,6 +382,7 @@ function Notes({ user, onRefresh }) {
       {/* Add Note Modal */}
       {showAddModal && (
         <AddNoteForm
+          user={user}
           onClose={() => setShowAddModal(false)}
           onSuccess={() => {
             setShowAddModal(false);
@@ -394,73 +395,129 @@ function Notes({ user, onRefresh }) {
 }
 
 // Add Note Form Component
-function AddNoteForm({ onClose, onSuccess }) {
-  const [studentId, setStudentId] = useState("");
+function AddNoteForm({ user, onClose, onSuccess }) {
   const [moduleId, setModuleId] = useState("");
-  const [cc, setCc] = useState("");
-  const [tp, setTp] = useState("");
-  const [ds, setDs] = useState("");
-  const [retakeDs, setRetakeDs] = useState("");
   const [semester, setSemester] = useState("S1");
-  const [department, setDepartment] = useState("");
+  const [classFilter, setClassFilter] = useState("");
   const [modules, setModules] = useState([]);
   const [students, setStudents] = useState([]);
+  const [gradesByStudent, setGradesByStudent] = useState({});
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const loadModules = async () => {
       try {
         const res = await api.get(`/modules?semester=${semester}`);
-        setModules(Array.isArray(res.data) ? res.data : []);
+        const list = Array.isArray(res.data) ? res.data : [];
+        setModules(list);
+        if (list.length === 0) {
+          setModuleId("");
+          return;
+        }
+        const currentExists = list.some((m) => String(m.id) === String(moduleId));
+        const teacherLike = user?.role === "professor" || user?.role === "teacher";
+        if (!currentExists || !moduleId || teacherLike) {
+          setModuleId(String(list[0].id));
+        }
       } catch (err) {
         console.error("Error loading modules for notes:", err);
         setModules([]);
+        setModuleId("");
       }
     };
     loadModules();
-    setModuleId("");
-    setDepartment("");
-  }, [semester]);
+  }, [semester, user?.role]);
 
   useEffect(() => {
+    if (!moduleId) {
+      setStudents([]);
+      setGradesByStudent({});
+      setClassFilter("");
+      return;
+    }
+
     const loadStudents = async () => {
       try {
-        const res = await api.get(`/notes/students?semester=${semester}`);
-        setStudents(Array.isArray(res.data) ? res.data : []);
+        const res = await api.get(`/notes/students?module_id=${moduleId}`);
+        const list = Array.isArray(res.data) ? res.data : [];
+        setStudents(list);
+        const classes = [...new Set(list.map((s) => s.group_class).filter(Boolean))];
+        setClassFilter(classes[0] || "");
+        setGradesByStudent({});
       } catch (err) {
         console.error("Error loading students for notes:", err);
         setStudents([]);
+        setGradesByStudent({});
+        setClassFilter("");
       }
     };
     loadStudents();
-    setStudentId("");
-  }, [semester]);
+  }, [moduleId]);
 
-  const departments = useMemo(() => {
-    return [...new Set(students.map((s) => s.department).filter(Boolean))];
+  const classes = useMemo(() => {
+    return [...new Set(students.map((s) => s.group_class).filter(Boolean))];
   }, [students]);
 
   const filteredStudents = useMemo(() => {
-    if (!department) return students;
-    return students.filter((s) => s.department === department);
-  }, [students, department]);
+    if (!classFilter) return students;
+    return students.filter((s) => s.group_class === classFilter);
+  }, [students, classFilter]);
+
+  const selectedModule = useMemo(
+    () => modules.find((m) => String(m.id) === String(moduleId)),
+    [modules, moduleId]
+  );
+
+  const updateGrade = (studentKey, field, value) => {
+    setGradesByStudent((prev) => ({
+      ...prev,
+      [studentKey]: {
+        cc: prev[studentKey]?.cc ?? "",
+        tp: prev[studentKey]?.tp ?? "",
+        ds: prev[studentKey]?.ds ?? "",
+        retake_ds: prev[studentKey]?.retake_ds ?? "",
+        [field]: value,
+      },
+    }));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!moduleId) {
+      alert("Aucune matiere selectionnee.");
+      return;
+    }
+
+    const payloads = filteredStudents
+      .map((student) => {
+        const grade = gradesByStudent[String(student.id)] || {};
+        const hasAnyValue = [grade.cc, grade.tp, grade.ds, grade.retake_ds].some(
+          (v) => v !== undefined && v !== null && String(v).trim() !== ""
+        );
+        if (!hasAnyValue) return null;
+        return {
+          student_id: student.id,
+          module_id: Number(moduleId),
+          cc: grade.cc !== "" ? grade.cc : null,
+          tp: grade.tp !== "" ? grade.tp : null,
+          ds: grade.ds !== "" ? grade.ds : null,
+          retake_ds: grade.retake_ds !== "" ? grade.retake_ds : null,
+        };
+      })
+      .filter(Boolean);
+
+    if (payloads.length === 0) {
+      alert("Veuillez saisir au moins une note avant d'enregistrer.");
+      return;
+    }
+
     setLoading(true);
     try {
-      await api.post("/notes", {
-        student_id: studentId,
-        module_id: moduleId,
-        cc: cc || null,
-        tp: tp || null,
-        ds: ds || null,
-        retake_ds: retakeDs || null,
-      });
+      await Promise.all(payloads.map((payload) => api.post("/notes", payload)));
       onSuccess();
     } catch (err) {
-      console.error("Error creating note:", err);
-      alert("Erreur lors de l'ajout de la note");
+      console.error("Error creating notes:", err);
+      alert(err?.response?.data?.message || "Erreur lors de l'ajout des notes");
     } finally {
       setLoading(false);
     }
@@ -485,7 +542,9 @@ function AddNoteForm({ onClose, onSuccess }) {
     borderRadius: "16px",
     padding: "32px",
     width: "100%",
-    maxWidth: "480px",
+    maxWidth: "980px",
+    maxHeight: "88vh",
+    overflowY: "auto",
     boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
     animation: "fadeIn 0.3s ease-out",
   };
@@ -529,7 +588,7 @@ function AddNoteForm({ onClose, onSuccess }) {
     <div style={overlayStyles} onClick={onClose}>
       <div style={modalStyles} onClick={(e) => e.stopPropagation()}>
         <div style={headerStyles}>
-          <h2 style={titleStyles}>Ajouter une Note</h2>
+          <h2 style={titleStyles}>Saisie des notes par matiere</h2>
           <button style={closeButtonStyles} onClick={onClose}>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -539,123 +598,112 @@ function AddNoteForm({ onClose, onSuccess }) {
         </div>
 
         <form onSubmit={handleSubmit} style={formStyles}>
-          <div>
-            <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
-              Departement
-            </label>
-            <select
-              value={department}
-              onChange={(e) => {
-                setDepartment(e.target.value);
-                setStudentId("");
-              }}
-              style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
-            >
-              <option value="">Tous les departements</option>
-              {departments.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+            <div>
+              <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
+                Semestre
+              </label>
+              <select
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
+              >
+                <option value="S1">Semestre 1</option>
+                <option value="S2">Semestre 2</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
+                Matiere (auto-selectionnee)
+              </label>
+              <select
+                value={moduleId}
+                onChange={(e) => setModuleId(e.target.value)}
+                style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
+                required
+              >
+                <option value="">Selectionner une matiere</option>
+                {modules.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.semester})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div>
-            <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
-              Etudiant
-            </label>
-            <select
-              value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
-              style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
-              required
-            >
-              <option value="">Selectionner un etudiant</option>
-              {filteredStudents.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.department || "N/A"})
-                </option>
-              ))}
-            </select>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+            <div>
+              <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
+                Classe associee
+              </label>
+              <select
+                value={classFilter}
+                onChange={(e) => setClassFilter(e.target.value)}
+                style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
+              >
+                {classes.length === 0 && <option value="">Aucune classe detectee</option>}
+                {classes.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ alignSelf: "end", color: "#64748b", fontSize: "14px" }}>
+              {selectedModule ? `Sujet: ${selectedModule.name}` : "Selectionnez une matiere."}
+            </div>
           </div>
-          <div>
-            <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
-              Semestre
-            </label>
-            <select
-              value={semester}
-              onChange={(e) => setSemester(e.target.value)}
-              style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
-            >
-              <option value="S1">Semestre 1</option>
-              <option value="S2">Semestre 2</option>
-            </select>
+
+          <div style={{ border: "1px solid #e5e7eb", borderRadius: "10px", overflow: "hidden" }}>
+            <div style={{ padding: "10px 14px", backgroundColor: "#f8fafc", fontWeight: 600, color: "#334155" }}>
+              Liste des etudiants inscrits ({filteredStudents.length})
+            </div>
+            <div style={{ maxHeight: "320px", overflowY: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr style={{ backgroundColor: "#f8fafc" }}>
+                    <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #e5e7eb" }}>Etudiant</th>
+                    <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #e5e7eb" }}>Classe</th>
+                    <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #e5e7eb" }}>CC</th>
+                    <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #e5e7eb" }}>TP</th>
+                    <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #e5e7eb" }}>DS</th>
+                    <th style={{ textAlign: "left", padding: "10px", borderBottom: "1px solid #e5e7eb" }}>Rattrapage</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredStudents.map((s) => {
+                    const g = gradesByStudent[String(s.id)] || {};
+                    return (
+                      <tr key={s.id}>
+                        <td style={{ padding: "10px", borderBottom: "1px solid #f1f5f9" }}>{s.name}</td>
+                        <td style={{ padding: "10px", borderBottom: "1px solid #f1f5f9" }}>{s.group_class || "-"}</td>
+                        <td style={{ padding: "10px", borderBottom: "1px solid #f1f5f9" }}>
+                          <input type="number" min="0" max="20" step="0.01" value={g.cc ?? ""} onChange={(e) => updateGrade(String(s.id), "cc", e.target.value)} style={{ width: "90px", padding: "8px", borderRadius: "8px", border: "1px solid #dbe3ef" }} />
+                        </td>
+                        <td style={{ padding: "10px", borderBottom: "1px solid #f1f5f9" }}>
+                          <input type="number" min="0" max="20" step="0.01" value={g.tp ?? ""} onChange={(e) => updateGrade(String(s.id), "tp", e.target.value)} style={{ width: "90px", padding: "8px", borderRadius: "8px", border: "1px solid #dbe3ef" }} />
+                        </td>
+                        <td style={{ padding: "10px", borderBottom: "1px solid #f1f5f9" }}>
+                          <input type="number" min="0" max="20" step="0.01" value={g.ds ?? ""} onChange={(e) => updateGrade(String(s.id), "ds", e.target.value)} style={{ width: "90px", padding: "8px", borderRadius: "8px", border: "1px solid #dbe3ef" }} />
+                        </td>
+                        <td style={{ padding: "10px", borderBottom: "1px solid #f1f5f9" }}>
+                          <input type="number" min="0" max="20" step="0.01" value={g.retake_ds ?? ""} onChange={(e) => updateGrade(String(s.id), "retake_ds", e.target.value)} style={{ width: "110px", padding: "8px", borderRadius: "8px", border: "1px solid #dbe3ef" }} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-          <div>
-            <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
-              Matiere
-            </label>
-            <select
-              value={moduleId}
-              onChange={(e) => setModuleId(e.target.value)}
-              style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
-              required
-            >
-              <option value="">Selectionner une matiere</option>
-              {modules.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.semester})
-                </option>
-              ))}
-            </select>
-          </div>
-          <Input
-            label="CC"
-            type="number"
-            min="0"
-            max="20"
-            step="0.01"
-            placeholder="Ex: 14"
-            value={cc}
-            onChange={(e) => setCc(e.target.value)}
-          />
-          <Input
-            label="TP"
-            type="number"
-            min="0"
-            max="20"
-            step="0.01"
-            placeholder="Ex: 16"
-            value={tp}
-            onChange={(e) => setTp(e.target.value)}
-          />
-          <Input
-            label="DS"
-            type="number"
-            min="0"
-            max="20"
-            step="0.01"
-            placeholder="Ex: 12"
-            value={ds}
-            onChange={(e) => setDs(e.target.value)}
-            required
-          />
-          <Input
-            label="Rattrapage DS (optionnel)"
-            type="number"
-            min="0"
-            max="20"
-            step="0.01"
-            placeholder="Ex: 13.5"
-            value={retakeDs}
-            onChange={(e) => setRetakeDs(e.target.value)}
-          />
 
           <div style={footerStyles}>
             <Button variant="secondary" type="button" onClick={onClose}>
               Annuler
             </Button>
             <Button type="submit" isLoading={loading}>
-              Ajouter la note
+              Enregistrer les notes
             </Button>
           </div>
         </form>
