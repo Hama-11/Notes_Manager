@@ -1,0 +1,420 @@
+import { NavLink, useNavigate } from "react-router-dom";
+import {
+  LayoutDashboard,
+  BookOpen,
+  ClipboardList,
+  Calculator,
+  LogOut,
+  User,
+  Menu,
+  X,
+  Users,
+  Shield,
+  FileText,
+  GraduationCap,
+} from "lucide-react";
+import { useState } from "react";
+import Badge from "./Badge";
+
+function Layout({ children, user, onLogout, title }) {
+  const navigate = useNavigate();
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  const handleLogout = () => {
+    onLogout();
+    navigate("/login");
+  };
+
+  const getNavItems = () => {
+    const items = [
+      { to: "/", icon: LayoutDashboard, label: "Tableau de bord" },
+      { to: "/modules", icon: BookOpen, label: "Modules" },
+      { to: "/notes", icon: ClipboardList, label: "Notes" },
+      { to: "/average", icon: Calculator, label: "Moyennes" },
+      { to: "/claims", icon: FileText, label: "Reclamations" },
+    ];
+    
+    // Add student-specific items
+    if (user?.role === "student") {
+      items.push(
+        { to: "/transcript", icon: FileText, label: "Relevé de notes" }
+      );
+    }
+    
+    // Add admin-specific items
+    if (user?.role === "admin") {
+      items.push(
+        { to: "/admin", icon: Shield, label: "Administration", section: "Admin" },
+        { to: "/students", icon: Users, label: "Etudiants", section: "Admin" },
+        { to: "/professors", icon: Users, label: "Professeurs", section: "Admin" },
+        { to: "/admins", icon: Shield, label: "Admins", section: "Admin" }
+      );
+    }
+    
+    return items;
+  };
+
+  const getNavSections = () => {
+    const items = getNavItems();
+    const sections = {
+      main: [],
+      admin: [],
+    };
+    
+    items.forEach(item => {
+      if (item.section === "Admin") {
+        sections.admin.push(item);
+      } else {
+        sections.main.push(item);
+      }
+    });
+    
+    return sections;
+  };
+
+  const getRoleBadgeVariant = (role) => {
+    switch (role) {
+      case "admin":
+        return "danger";
+      case "teacher":
+      case "professor":
+        return "primary";
+      case "student":
+        return "success";
+      default:
+        return "default";
+    }
+  };
+
+  const containerStyles = {
+    display: "flex",
+    minHeight: "100vh",
+    backgroundColor: "#f5f7fb",
+  };
+
+  const sidebarStyles = {
+    width: sidebarOpen ? "260px" : "0",
+    backgroundColor: "#ffffff",
+    borderRight: "1px solid #e5e7eb",
+    display: "flex",
+    flexDirection: "column",
+    position: "fixed",
+    height: "100vh",
+    overflow: "hidden",
+    transition: "width 0.3s ease",
+    zIndex: 100,
+  };
+
+  const logoStyles = {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+    padding: "20px",
+    borderBottom: "1px solid #e5e7eb",
+  };
+
+  const logoIconStyles = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "40px",
+    height: "40px",
+    background: "linear-gradient(135deg, #4f46e5 0%, #14b8a6 100%)",
+    borderRadius: "10px",
+    color: "white",
+  };
+
+  const logoTextStyles = {
+    fontSize: "18px",
+    fontWeight: "700",
+    background: "linear-gradient(135deg, #4f46e5 0%, #14b8a6 100%)",
+    WebkitBackgroundClip: "text",
+    WebkitTextFillColor: "transparent",
+  };
+
+  const sections = getNavSections();
+
+  const navStyles = {
+    display: "flex",
+    flexDirection: "column",
+    padding: "16px 12px",
+    flex: 1,
+    gap: "4px",
+    overflowY: "auto",
+  };
+
+  const sectionTitleStyles = {
+    fontSize: "11px",
+    fontWeight: "600",
+    color: "#94a3b8",
+    textTransform: "uppercase",
+    letterSpacing: "0.5px",
+    padding: "12px 16px 8px",
+  };
+
+  const navItemBaseStyles = {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+    padding: "12px 16px",
+    borderRadius: "10px",
+    color: "#64748b",
+    textDecoration: "none",
+    fontSize: "14px",
+    fontWeight: "500",
+    transition: "all 0.2s ease",
+  };
+
+  const userSectionStyles = {
+    borderTop: "1px solid #e5e7eb",
+    padding: "16px",
+  };
+
+  const userInfoStyles = {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+    marginBottom: "12px",
+  };
+
+  const userAvatarStyles = {
+    width: "36px",
+    height: "36px",
+    borderRadius: "10px",
+    backgroundColor: "#f1f5f9",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "#64748b",
+  };
+
+  const userDetailsStyles = {
+    display: "flex",
+    flexDirection: "column",
+    gap: "2px",
+    flex: 1,
+    minWidth: 0,
+  };
+
+  const userNameStyles = {
+    fontSize: "14px",
+    fontWeight: "500",
+    color: "#1e293b",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  };
+
+  const logoutButtonStyles = {
+    width: "100%",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "8px",
+    padding: "10px",
+    backgroundColor: "transparent",
+    border: "1px solid #e5e7eb",
+    borderRadius: "10px",
+    color: "#64748b",
+    fontSize: "14px",
+    fontWeight: "500",
+    cursor: "pointer",
+    transition: "all 0.2s ease",
+  };
+
+  const mainStyles = {
+    flex: 1,
+    marginLeft: sidebarOpen ? "260px" : "0",
+    transition: "margin-left 0.3s ease",
+    display: "flex",
+    flexDirection: "column",
+    minHeight: "100vh",
+  };
+
+  const headerStyles = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "16px 32px",
+    backgroundColor: "#ffffff",
+    borderBottom: "1px solid #e5e7eb",
+    position: "sticky",
+    top: 0,
+    zIndex: 50,
+  };
+
+  const toggleButtonStyles = {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "40px",
+    height: "40px",
+    backgroundColor: "transparent",
+    border: "1px solid #e5e7eb",
+    borderRadius: "10px",
+    color: "#64748b",
+    cursor: "pointer",
+    transition: "all 0.2s ease",
+  };
+
+  const contentStyles = {
+    padding: "32px",
+    flex: 1,
+  };
+
+  const getPageTitle = () => {
+    if (title) return title;
+    
+    // Fallback to old behavior
+    const path = window.location.pathname;
+    switch (path) {
+      case "/modules": return "Gestion des Modules";
+      case "/notes": return "Gestion des Notes";
+      case "/average": return "Calcul des Moyennes";
+      case "/admin": return "Administration";
+      case "/students": return "Gestion des Etudiants";
+      case "/professors": return "Gestion des Professeurs";
+      case "/admins": return "Gestion des Admins";
+      case "/claims": return "Gestion des Reclamations";
+      case "/transcript": return "Relevé de Notes";
+      default: return "Tableau de Bord";
+    }
+  };
+
+  return (
+    <div style={containerStyles}>
+      {/* Sidebar */}
+      <aside style={sidebarStyles}>
+        <div style={logoStyles}>
+          <div style={logoIconStyles}>
+            <GraduationCap size={22} />
+          </div>
+          {sidebarOpen && <span style={logoTextStyles}>GestionNotes</span>}
+        </div>
+
+        <nav style={navStyles}>
+          {/* Main Section */}
+          {sidebarOpen && sections.main.length > 0 && (
+            <div style={sectionTitleStyles}>Principal</div>
+          )}
+          {sections.main.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              style={({ isActive }) => ({
+                ...navItemBaseStyles,
+                backgroundColor: isActive
+                  ? "rgba(79, 70, 229, 0.1)"
+                  : "transparent",
+                color: isActive ? "#4f46e5" : "#64748b",
+              })}
+            >
+              <item.icon size={20} />
+              {sidebarOpen && <span>{item.label}</span>}
+            </NavLink>
+          ))}
+          
+          {/* Admin Section */}
+          {sections.admin.length > 0 && (
+            <>
+              {sidebarOpen && <div style={sectionTitleStyles}>Administration</div>}
+              {sections.admin.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  style={({ isActive }) => ({
+                    ...navItemBaseStyles,
+                    backgroundColor: isActive
+                      ? "rgba(239, 68, 68, 0.1)"
+                      : "transparent",
+                    color: isActive ? "#ef4444" : "#64748b",
+                  })}
+                >
+                  <item.icon size={20} />
+                  {sidebarOpen && <span>{item.label}</span>}
+                </NavLink>
+              ))}
+            </>
+          )}
+        </nav>
+
+        <div style={userSectionStyles}>
+          {sidebarOpen && (
+            <div style={userInfoStyles}>
+              <div style={userAvatarStyles}>
+                <User size={18} />
+              </div>
+              <div style={userDetailsStyles}>
+                <span style={userNameStyles}>
+                  {user?.name || user?.email || "Utilisateur"}
+                </span>
+                <Badge variant={getRoleBadgeVariant(user?.role)} size="sm">
+                  {user?.role || "guest"}
+                </Badge>
+              </div>
+            </div>
+          )}
+          <button
+            onClick={handleLogout}
+            style={logoutButtonStyles}
+            onMouseOver={(e) => {
+              e.target.style.backgroundColor = "rgba(239, 68, 68, 0.1)";
+              e.target.style.borderColor = "#ef4444";
+              e.target.style.color = "#ef4444";
+            }}
+            onMouseOut={(e) => {
+              e.target.style.backgroundColor = "transparent";
+              e.target.style.borderColor = "#e5e7eb";
+              e.target.style.color = "#64748b";
+            }}
+          >
+            <LogOut size={18} />
+            {sidebarOpen && "Déconnexion"}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main style={mainStyles}>
+        <header style={headerStyles}>
+          <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+            <button
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              style={toggleButtonStyles}
+              onMouseOver={(e) => {
+                e.target.style.backgroundColor = "#f8fafc";
+                e.target.style.borderColor = "#cbd5e1";
+              }}
+              onMouseOut={(e) => {
+                e.target.style.backgroundColor = "transparent";
+                e.target.style.borderColor = "#e2e8f0";
+              }}
+            >
+              {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+            <h1 style={{ 
+              fontSize: "20px", 
+              fontWeight: "600", 
+              color: "#1e293b",
+              margin: 0 
+            }}>
+              {getPageTitle()}
+            </h1>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <Badge variant={getRoleBadgeVariant(user?.role)}>
+              {user?.role === "admin" && "Administrateur"}
+              {(user?.role === "teacher" || user?.role === "professor") && "Professeur"}
+              {user?.role === "student" && "Étudiant"}
+            </Badge>
+          </div>
+        </header>
+        <div style={contentStyles}>
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default Layout;

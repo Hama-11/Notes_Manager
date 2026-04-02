@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Note;
+use App\Models\Module;
+use App\Models\User;
+use App\Services\AcademicCalculationService;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class NoteController extends Controller
+{
+    private $calc;
+
+    public function __construct(AcademicCalculationService $calc)
+    {
+        $this->calc = $calc;
+    }
+
+    // GET /api/notes/students
+    public function students(Request $request)
+    {
+        $this->authorize('create', Note::class);
+        $semester = strtoupper((string) $request->query('semester', ''));
+        $department = trim((string) $request->query('department', ''));
+
+        $query = User::query()
+            ->where('role', 'student')
+            ->select(['id', 'name', 'email', 'department'])
+            ->orderBy('name');
+
+        if (in_array($semester, ['S1', 'S2'], true)) {
+            $query->where('semester', $semester);
+        }
+
+        if ($department !== '') {
+            $query->where('department', $department);
+        }
+
+        return $query->get();
+    }
+
+    // GET /api/notes
+    public function index(Request $request)
+    {
+        $this->authorize('viewAny', Note::class);
+
+        $user = $request->user();
+        $query = Note::with(['student', 'module']);
+
+        if ($user->role === 'student') {
+            $query->where('student_id', $user->id)->where('status', 'publie');
+        } elseif ($user->role === 'professor') {
+            $query->whereHas('module', function ($moduleQuery) use ($user) {
+                $moduleQuery->where('teacher_id', $user->id);
+            });
+        }
+
+        return $query->get();
+    }
+
+    // POST /api/notes
+    public function store(Request $request)
+    {
+        $this->authorize('create', Note::class);
+
+        $data = $request->validate([
+            'student_id' => [
+                'required',
+                'integer',
+                Rule::exists('users', 'id')->where(function ($query) {
+                    $query->where('role', 'student');
+                }),
+            ],
+            'module_id' => ['required', 'integer', 'exists:modules,id'],
+            'cc' => ['nullable', 'numeric', 'min:0', 'max:20'],
+            'tp' => ['nullable', 'numeric', 'min:0', 'max:20'],
+            'ds' => ['nullable', 'numeric', 'min:0', 'max:20'],
+            'retake_ds' => ['nullable', 'numeric', 'min:0', 'max:20'],
+        ]);
+
+        if ($request->user()->role === 'professor') {
+            $isOwner = Module::where('id', $data['module_id'])
+                ->where('teacher_id', $request->user()->id)
+                ->exists();
+
+            if (!$isOwner) {
+                return response()->json(['message' => 'Non autorise.'], 403);
+            }
+        }
+
+        $note = new Note($data);
+        $note->status = 'saisi';
+        $note->setRelation('module', Module::findOrFail($data['module_id']));
+        $note->note = $this->calc->computeFinal($note);
+        $note->save();
+
+        return $note->fresh(['student', 'module']);
+    }
+
+    // DELETE /api/notes/{id}
+    public function destroy(Request $request, $id)
+    {
+        $note = Note::with('module')->findOrFail($id);
+        $this->authorize('delete', $note);
+
+        $note->delete();
+        return response()->json(['message' => 'Deleted']);
+    }
+
+    public function validateNote(Request $request, int $id)
+    {
+        if ($request->user()->role !== 'admin') {
+            return response()->json(['message' => 'Validation reservee a l administration.'], 403);
+        }
+
+        $note = Note::with(['student', 'module'])->findOrFail($id);
+        if ($note->status !== 'saisi') {
+            return response()->json([
+                'message' => 'Seules les notes en statut "saisi" peuvent etre validees.',
+            ], 422);
+        }
+
+        $note->status = 'valide';
+        $note->validated_at = now();
+        $note->save();
+
+        return $note->fresh(['student', 'module']);
+    }
+
+    public function publish(Request $request, int $id)
+    {
+        if ($request->user()->role !== 'admin') {
+            return response()->json(['message' => 'Publication reservee a l administration.'], 403);
+        }
+
+        $note = Note::with(['student', 'module'])->findOrFail($id);
+        if ($note->status !== 'valide') {
+            return response()->json(['message' => 'La note doit etre validee avant publication.'], 422);
+        }
+        if ($note->validated_at === null) {
+            return response()->json([
+                'message' => 'Impossible de publier une note non validee administrativement.',
+            ], 422);
+        }
+
+        $note->status = 'publie';
+        $note->published_at = now();
+        $note->save();
+
+        return $note->fresh(['student', 'module']);
+    }
+}
