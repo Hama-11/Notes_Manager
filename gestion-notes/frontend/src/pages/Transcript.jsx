@@ -1,60 +1,65 @@
-import { useEffect, useState } from "react";
-import { FileText, Download, Award, TrendingUp, BookOpen } from "lucide-react";
+import { useEffect, useState, useMemo } from "react";
+import { Navigate } from "react-router-dom";
+import { FileText, Award, TrendingUp, BookOpen } from "lucide-react";
 import api from "../services/api";
 import Card from "../components/Card";
 import Badge from "../components/Badge";
 
 function Transcript({ user }) {
-  const [modules, setModules] = useState([]);
-  const [notes, setNotes] = useState([]);
   const [semester, setSemester] = useState("S1");
+  const [summary, setSummary] = useState(null);
+  const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
-    loadData();
-  }, [semester]);
-
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [modulesRes, notesRes] = await Promise.all([
-        api.get(`/modules?semester=${semester}`),
-        api.get("/notes"),
-      ]);
-      setModules(modulesRes.data || []);
-      setNotes(notesRes.data || []);
-    } catch (err) {
-      console.error("Error loading data:", err);
-    } finally {
+    if (user?.role !== "student") {
       setLoading(false);
+      return;
     }
-  };
 
-  // Get student notes (filter by student_id if user is a student)
-  const studentNotes = user?.role === "student" 
-    ? notes.filter((n) => n.student_id === user.id)
-    : notes;
-
-  // Calculate module averages with notes
-  const transcriptData = modules.map((module) => {
-    const moduleNotes = studentNotes.filter((n) => n.module_id === module.id);
-    const noteValue = moduleNotes.length > 0 ? moduleNotes[0].note : null;
-    return {
-      ...module,
-      note: noteValue,
-      hasNote: noteValue !== null,
+    const load = async () => {
+      setLoading(true);
+      setErrorMsg("");
+      try {
+        const [sumRes, notesRes] = await Promise.all([
+          api.get(`/results/students/${user.id}/semesters/${semester}`),
+          api.get("/notes"),
+        ]);
+        setSummary(sumRes.data || null);
+        const list = Array.isArray(notesRes.data) ? notesRes.data : [];
+        setNotes(
+          list.filter((n) => {
+            const s = (n.module?.semester || "").toString().toUpperCase();
+            return s === semester.toUpperCase();
+          })
+        );
+      } catch (err) {
+        const msg = err?.response?.data?.message || "Impossible de charger le releve.";
+        setErrorMsg(msg);
+        setSummary(null);
+        setNotes([]);
+      } finally {
+        setLoading(false);
+      }
     };
-  });
 
-  // Calculate overall average
-  const validNotes = studentNotes.filter((n) => n.note);
-  const overallAverage = validNotes.length > 0
-    ? (validNotes.reduce((acc, n) => acc + parseFloat(n.note || 0), 0) / validNotes.length).toFixed(2)
-    : "0";
+    load();
+  }, [user?.id, user?.role, semester]);
+
+  const notesSorted = useMemo(() => {
+    if (user?.role !== "student") return [];
+    return [...notes].sort((a, b) => (a.module?.name || "").localeCompare(b.module?.name || ""));
+  }, [notes, user?.role]);
+
+  if (user?.role !== "student") {
+    return <Navigate to="/" replace />;
+  }
 
   const getAverageBadge = (note) => {
-    if (note === null) return { variant: "default", label: "Non noté" };
+    if (note === null || note === undefined) return { variant: "default", label: "—" };
     const value = parseFloat(note);
+    if (Number.isNaN(value)) return { variant: "default", label: "—" };
     if (value >= 16) return { variant: "success", label: "Excellent" };
     if (value >= 14) return { variant: "primary", label: "Bien" };
     if (value >= 12) return { variant: "info", label: "Assez bien" };
@@ -63,14 +68,17 @@ function Transcript({ user }) {
   };
 
   const getAverageColor = (note) => {
-    if (note === null) return "#94a3b8";
     const value = parseFloat(note);
-  if (value >= 16) return "#14b8a6";
-  if (value >= 14) return "#4f46e5";
-  if (value >= 12) return "#f97316";
+    if (Number.isNaN(value)) return "#94a3b8";
+    if (value >= 16) return "#14b8a6";
+    if (value >= 14) return "#4f46e5";
+    if (value >= 12) return "#f97316";
     if (value >= 10) return "#f97316";
     return "#ef4444";
   };
+
+  const generalAverage = summary?.general_average != null ? Number(summary.general_average).toFixed(2) : "—";
+  const ectsDisplay = summary?.ects != null ? String(summary.ects) : "—";
 
   return (
     <div style={{ animation: "fadeIn 0.4s ease-out" }}>
@@ -79,32 +87,38 @@ function Transcript({ user }) {
           from { opacity: 0; transform: translateY(10px); }
           to { opacity: 1; transform: translateY(0); }
         }
+        @media print {
+          header, nav, aside, button { display: none !important; }
+        }
       `}</style>
 
-      {/* Header */}
-      <div style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "flex-start",
-        marginBottom: "24px",
-        flexWrap: "wrap",
-        gap: "16px",
-      }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          marginBottom: "24px",
+          flexWrap: "wrap",
+          gap: "16px",
+        }}
+      >
         <div>
-          <h1 style={{ fontSize: "24px", fontWeight: "700", color: "#1e293b", marginBottom: "8px" }}>
-            Relevé de Notes
-          </h1>
           <p style={{ fontSize: "14px", color: "#64748b" }}>
-            Votre historique de notes et moyennes
+            Resultats publies pour le semestre selectionne (donnees serveur).
           </p>
           <div style={{ marginTop: "8px" }}>
-            <select value={semester} onChange={(e) => setSemester(e.target.value)} style={{ padding: "10px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
+            <select
+              value={semester}
+              onChange={(e) => setSemester(e.target.value)}
+              style={{ padding: "10px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}
+            >
               <option value="S1">Semestre 1</option>
               <option value="S2">Semestre 2</option>
             </select>
           </div>
         </div>
         <button
+          type="button"
           style={{
             display: "flex",
             alignItems: "center",
@@ -117,184 +131,208 @@ function Transcript({ user }) {
             fontSize: "14px",
             fontWeight: "500",
             cursor: "pointer",
-            transition: "all 0.2s ease",
           }}
-          onMouseOver={(e) => e.currentTarget.style.opacity = "0.9"}
-          onMouseOut={(e) => e.currentTarget.style.opacity = "1"}
+          onClick={() => window.print()}
         >
-          <Download size={18} />
-          Télécharger PDF
+          <FileText size={18} />
+          Imprimer / PDF
         </button>
       </div>
 
-      {/* Student Info Card */}
+      {errorMsg && (
+        <Card style={{ marginBottom: "16px", borderColor: "#fecaca", backgroundColor: "#fef2f2" }}>
+          <p style={{ margin: 0, color: "#b91c1c" }}>{errorMsg}</p>
+        </Card>
+      )}
+
       <Card style={{ marginBottom: "24px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
-          <div style={{
-            width: "64px",
-            height: "64px",
-            borderRadius: "16px",
-            backgroundColor: "#eef2ff",
-            color: "#4f46e5",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontWeight: "700",
-            fontSize: "24px",
-          }}>
-            {user?.name?.charAt(0).toUpperCase() || "E"}
+          <div
+            style={{
+              width: "64px",
+              height: "64px",
+              borderRadius: "16px",
+              backgroundColor: "#eef2ff",
+              color: "#4f46e5",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontWeight: "700",
+              fontSize: "24px",
+            }}
+          >
+            {user?.name?.charAt(0).toUpperCase() || "?"}
           </div>
           <div>
             <h2 style={{ fontSize: "20px", fontWeight: "700", color: "#1e293b", marginBottom: "4px" }}>
-              {user?.name || "Étudiant"}
+              {user?.name}
             </h2>
-            <p style={{ fontSize: "14px", color: "#64748b", marginBottom: "4px" }}>
-              {user?.email}
-            </p>
-            <Badge variant="success">Étudiant</Badge>
+            <p style={{ fontSize: "14px", color: "#64748b", marginBottom: "4px" }}>{user?.email}</p>
+            {user?.student_id && (
+              <p style={{ fontSize: "13px", color: "#94a3b8" }}>Numero etudiant : {user.student_id}</p>
+            )}
+            <div style={{ marginTop: "6px" }}>
+              <Badge variant="success">Etudiant</Badge>
+            </div>
           </div>
         </div>
       </Card>
 
-      {/* Stats */}
-      <div style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-        gap: "16px",
-        marginBottom: "24px",
-      }}>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+          gap: "16px",
+          marginBottom: "24px",
+        }}
+      >
         <Card>
           <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-            <div style={{
-              width: "48px",
-              height: "48px",
-              borderRadius: "12px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "#eef2ff",
-              color: "#4f46e5",
-            }}>
+            <div
+              style={{
+                width: "48px",
+                height: "48px",
+                borderRadius: "12px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#eef2ff",
+                color: "#4f46e5",
+              }}
+            >
               <TrendingUp size={24} />
             </div>
             <div>
-              <div style={{ fontSize: "28px", fontWeight: "700", color: "#1e293b" }}>
-                {overallAverage}
-              </div>
-              <div style={{ fontSize: "14px", color: "#64748b" }}>
-                Moyenne Générale
-              </div>
+              <div style={{ fontSize: "28px", fontWeight: "700", color: "#1e293b" }}>{generalAverage}</div>
+              <div style={{ fontSize: "14px", color: "#64748b" }}>Moyenne generale (semestre)</div>
             </div>
           </div>
         </Card>
         <Card>
           <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-            <div style={{
-              width: "48px",
-              height: "48px",
-              borderRadius: "12px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "#ecfdf5",
-              color: "#14b8a6",
-            }}>
+            <div
+              style={{
+                width: "48px",
+                height: "48px",
+                borderRadius: "12px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#ecfdf5",
+                color: "#14b8a6",
+              }}
+            >
               <Award size={24} />
             </div>
             <div>
-              <div style={{ fontSize: "28px", fontWeight: "700", color: "#1e293b" }}>
-                {validNotes.length}
-              </div>
-              <div style={{ fontSize: "14px", color: "#64748b" }}>
-                Modules Notés
-              </div>
+              <div style={{ fontSize: "28px", fontWeight: "700", color: "#1e293b" }}>{ectsDisplay}</div>
+              <div style={{ fontSize: "14px", color: "#64748b" }}>ECTS (synthese)</div>
             </div>
           </div>
         </Card>
         <Card>
           <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-            <div style={{
-              width: "48px",
-              height: "48px",
-              borderRadius: "12px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "#fffbeb",
-              color: "#f97316",
-            }}>
+            <div
+              style={{
+                width: "48px",
+                height: "48px",
+                borderRadius: "12px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#fffbeb",
+                color: "#f97316",
+              }}
+            >
               <BookOpen size={24} />
             </div>
             <div>
-              <div style={{ fontSize: "28px", fontWeight: "700", color: "#1e293b" }}>
-                {modules.length}
-              </div>
-              <div style={{ fontSize: "14px", color: "#64748b" }}>
-                Total Modules
-              </div>
+              <div style={{ fontSize: "28px", fontWeight: "700", color: "#1e293b" }}>{notesSorted.length}</div>
+              <div style={{ fontSize: "14px", color: "#64748b" }}>Notes publiees (matieres)</div>
             </div>
           </div>
         </Card>
       </div>
 
-      {/* Transcript Table */}
-      <Card title="Détails des Notes">
+      {summary?.basket_results?.length > 0 && (
+        <Card title="Synthese par panier / UE" style={{ marginBottom: "24px" }}>
+          <table style={{ width: "100%", fontSize: "14px", borderCollapse: "collapse" }}>
+            <thead>
+              <tr style={{ textAlign: "left", borderBottom: "1px solid #e5e7eb" }}>
+                <th style={{ padding: "8px" }}>Libelle</th>
+                <th>Moyenne</th>
+                <th>Statut</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.basket_results.map((b, i) => (
+                <tr key={i} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                  <td style={{ padding: "8px" }}>{b.basket_name}</td>
+                  <td>{b.average}</td>
+                  <td>
+                    <Badge variant={b.status === "V" ? "success" : "warning"}>{b.status}</Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {summary.year_validated !== undefined && (
+            <p style={{ marginTop: "12px", fontSize: "14px", color: "#64748b" }}>
+              Validation annee :{" "}
+              <strong>{summary.year_validated ? "Validee" : "Non validee"}</strong>
+            </p>
+          )}
+        </Card>
+      )}
+
+      <Card title="Detail par matiere (notes publiees)">
         {loading ? (
-          <div style={{ textAlign: "center", padding: "48px", color: "#64748b" }}>
-            Chargement...
-          </div>
+          <div style={{ textAlign: "center", padding: "48px", color: "#64748b" }}>Chargement...</div>
+        ) : notesSorted.length === 0 ? (
+          <p style={{ color: "#64748b", margin: 0 }}>
+            Aucune note publiee pour ce semestre, ou les resultats ne sont pas encore accessibles.
+          </p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            {transcriptData.map((module) => {
-              const badge = getAverageBadge(module.note);
+            {notesSorted.map((n) => {
+              const badge = getAverageBadge(n.note);
               return (
                 <div
-                  key={module.id}
+                  key={n.id}
                   style={{
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
                     padding: "16px 20px",
-                    backgroundColor: module.hasNote ? "#f8fafc" : "#fefefe",
+                    backgroundColor: "#f8fafc",
                     borderRadius: "12px",
-                    border: `1px solid ${module.hasNote ? "#e2e8f0" : "#f1f5f9"}`,
-                    transition: "all 0.2s ease",
+                    border: "1px solid #e2e8f0",
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                    <div style={{
-                      width: "44px",
-                      height: "44px",
-                      borderRadius: "10px",
-                      backgroundColor: module.hasNote ? "#eef2ff" : "#f1f5f9",
-                      color: module.hasNote ? "#4f46e5" : "#94a3b8",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontWeight: "600",
-                      fontSize: "16px",
-                    }}>
-                      {module.name?.charAt(0).toUpperCase() || "M"}
+                    <div
+                      style={{
+                        width: "44px",
+                        height: "44px",
+                        borderRadius: "10px",
+                        backgroundColor: "#eef2ff",
+                        color: "#4f46e5",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: "600",
+                        fontSize: "16px",
+                      }}
+                    >
+                      {(n.module?.name || "?").charAt(0).toUpperCase()}
                     </div>
                     <div>
-                      <div style={{ fontWeight: "600", color: "#1e293b", marginBottom: "2px" }}>
-                        {module.name}
-                      </div>
-                      <div style={{ fontSize: "13px", color: "#64748b" }}>
-                        {module.hasNote ? "Note enregistrée" : "En attente de notation"}
-                      </div>
+                      <div style={{ fontWeight: "600", color: "#1e293b" }}>{n.module?.name || `Module #${n.module_id}`}</div>
+                      <div style={{ fontSize: "13px", color: "#64748b" }}>Publiee le {n.published_at ? new Date(n.published_at).toLocaleDateString("fr-FR") : "—"}</div>
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                    {module.hasNote && (
-                      <div style={{
-                        fontSize: "28px",
-                        fontWeight: "700",
-                        color: getAverageColor(module.note),
-                      }}>
-                        {module.note}
-                      </div>
-                    )}
+                    <div style={{ fontSize: "28px", fontWeight: "700", color: getAverageColor(n.note) }}>{n.note}</div>
                     <Badge variant={badge.variant}>{badge.label}</Badge>
                   </div>
                 </div>

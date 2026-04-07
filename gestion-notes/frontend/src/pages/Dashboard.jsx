@@ -19,25 +19,45 @@ function Dashboard({ user, onLogout, content }) {
   const getPageTitle = () => {
     switch (location.pathname) {
       case "/modules":
-        return "Gestion des Modules";
+        return "Modules";
       case "/notes":
-        return "Gestion des Notes";
+        return "Notes";
       case "/average":
         return "Calcul des Moyennes";
       case "/admin":
         return "Administration";
       case "/students":
-        return "Gestion des Etudiants";
+        return "Etudiants";
       case "/professors":
-        return "Gestion des Professeurs";
+        return "Professeurs";
       case "/admins":
-        return "Gestion des Admins";
+        return "Administrateurs";
       case "/transcript":
-        return "Relevé de Notes";
+        return "Releve de notes";
       case "/claims":
-        return "Gestion des Reclamations";
+        return "Reclamations";
       case "/profile":
         return "Mon Profil";
+      case "/study-director":
+        return "Pilotage académique";
+      case "/study-director/validate":
+        return "Validation des résultats finaux";
+      case "/study-director/dossiers":
+        return "Dossiers étudiants";
+      case "/study-director/exceptions":
+        return "Exceptions académiques";
+      case "/study-director/reports":
+        return "Rapports analytiques";
+      case "/study-director/announcements":
+        return "Annonces";
+      case "/directors":
+        return "Directeurs des études";
+      case "/admin/settings":
+        return "Configuration systeme";
+      case "/admin/logs":
+        return "Journal d'activite";
+      case "/study-director/classes":
+        return "Affectation aux classes";
       default:
         return "Tableau de Bord";
     }
@@ -129,10 +149,18 @@ function HomePage({ user, onRefresh }) {
 
   const quickActions = [
     {
+      icon: BarChart3,
+      title: "Pilotage academique",
+      description: "Tableaux de bord, validation, dossiers",
+      show: user?.role === "director",
+      onClick: () => navigate("/study-director"),
+      color: "#6366f1",
+    },
+    {
       icon: Plus,
       title: "Ajouter un module",
-      description: "Créer un nouveau module",
-      show: user?.role === "admin",
+      description: "Structure pedagogique (directeur)",
+      show: user?.role === "director",
       onClick: () => navigate("/modules"),
       color: "#4f46e5",
     },
@@ -140,7 +168,7 @@ function HomePage({ user, onRefresh }) {
       icon: ClipboardList,
       title: "Ajouter une note",
       description: "Enregistrer une nouvelle note",
-      show: user?.role === "admin" || user?.role === "professor" || user?.role === "teacher",
+      show: user?.role === "professor" || user?.role === "teacher",
       onClick: () => navigate("/notes"),
       color: "#14b8a6",
     },
@@ -148,7 +176,7 @@ function HomePage({ user, onRefresh }) {
       icon: BarChart3,
       title: "Voir les moyennes",
       description: "Consulter les statistiques",
-      show: true,
+      show: user?.role !== "admin" && user?.role !== "student",
       onClick: () => navigate("/average"),
       color: "#f97316",
     },
@@ -183,6 +211,14 @@ function HomePage({ user, onRefresh }) {
       show: true,
       onClick: () => navigate("/claims"),
       color: "#4f46e5",
+    },
+    {
+      icon: BarChart3,
+      title: "Configuration systeme",
+      description: "Annee, semestres, visibilite des resultats",
+      show: user?.role === "admin",
+      onClick: () => navigate("/admin/settings"),
+      color: "#6366f1",
     },
   ];
 

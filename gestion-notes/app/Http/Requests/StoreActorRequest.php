@@ -39,7 +39,7 @@ class StoreActorRequest extends FormRequest
             'grade' => ['nullable', 'string', 'max:100'],
             'office_hours' => ['nullable', 'string', 'max:255'],
             'bio' => ['nullable', 'string', 'max:5000'],
-            'role' => ['nullable', Rule::in(['admin', 'professor', 'student'])],
+            'role' => ['nullable', Rule::in(['admin', 'professor', 'student', 'director'])],
         ];
     }
 }

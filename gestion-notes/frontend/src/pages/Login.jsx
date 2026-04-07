@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Mail, Lock, GraduationCap, User } from "lucide-react";
 import Input from "../components/Input";
@@ -14,6 +14,20 @@ function Login() {
   });
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [platformName, setPlatformName] = useState("");
+  const [academicYear, setAcademicYear] = useState("");
+
+  useEffect(() => {
+    api
+      .get("/platform-info")
+      .then((res) => {
+        setPlatformName(res.data?.platform_name || "");
+        setAcademicYear(res.data?.academic_year || "");
+      })
+      .catch(() => {
+        setPlatformName("Gestion des notes");
+      });
+  }, []);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -141,12 +155,16 @@ function Login() {
             <GraduationCap size={28} />
           </div>
           <span style={{ fontSize: "24px", fontWeight: "700", color: "#1e293b" }}>
-            GestionNotes
+            {platformName || "…"}
           </span>
         </div>
 
-        <h1 style={titleStyles}>Bon retour !</h1>
-        <p style={subtitleStyles}>Connectez-vous pour accéder à votre compte</p>
+        <h1 style={titleStyles}>Connexion</h1>
+        <p style={subtitleStyles}>
+          {academicYear
+            ? `Année universitaire ${academicYear}`
+            : "Accès sécurisé à votre espace"}
+        </p>
 
         {error && <div style={errorStyles}>{error}</div>}
 
@@ -175,7 +193,7 @@ function Login() {
             label="Mot de passe"
             name="password"
             type="password"
-            placeholder="••••••••"
+            placeholder="Mot de passe"
             value={formData.password}
             onChange={handleChange}
             required

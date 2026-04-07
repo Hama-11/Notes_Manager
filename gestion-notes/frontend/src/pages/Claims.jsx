@@ -42,11 +42,16 @@ function Claims({ user }) {
   };
 
   const resolve = async (id, status) => {
+    const adminResponse =
+      window.prompt("Message a enregistrer pour l'etudiant (optionnel) :") || "";
     try {
-      await api.post(`/claims/${id}/resolve`, { status, admin_response: status });
+      await api.post(`/claims/${id}/resolve`, {
+        status,
+        admin_response: adminResponse.trim() || null,
+      });
       loadClaims();
     } catch (err) {
-      alert("Action impossible");
+      alert(err?.response?.data?.message || "Action impossible");
     }
   };
 
@@ -65,7 +70,7 @@ function Claims({ user }) {
       key: "actions",
       render: (r) => (
         <div style={{ display: "flex", gap: "8px" }}>
-          {user?.role === "admin" && r.status === "open" && (
+          {user?.role === "director" && r.status === "open" && (
             <>
               <Button size="sm" onClick={() => resolve(r.id, "resolved")}>Resoudre</Button>
               <Button size="sm" variant="secondary" onClick={() => resolve(r.id, "rejected")}>Rejeter</Button>
@@ -78,7 +83,6 @@ function Claims({ user }) {
 
   return (
     <div>
-      <h1 style={{ marginTop: 0 }}>Reclamations</h1>
       {user?.role === "student" && (
         <Card style={{ marginBottom: "16px" }}>
           <form onSubmit={createClaim} style={{ display: "grid", gap: "10px" }}>

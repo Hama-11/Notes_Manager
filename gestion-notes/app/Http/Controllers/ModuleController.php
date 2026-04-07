@@ -83,6 +83,30 @@ class ModuleController extends Controller
         return (int) $created->id;
     }
 
+    // PUT /api/modules/{id}
+    public function update(Request $request, $id)
+    {
+        $module = Module::findOrFail($id);
+        $this->authorize('update', $module);
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:255'],
+            'semester' => ['sometimes', 'in:S1,S2'],
+            'teacher_id' => [
+                'sometimes',
+                'required',
+                'integer',
+                Rule::exists('users', 'id')->where(function ($query) {
+                    $query->whereIn('role', ['professor', 'teacher']);
+                }),
+            ],
+        ]);
+
+        $module->update($data);
+
+        return $module->fresh('teacher');
+    }
+
     // DELETE /api/modules/{id}
     public function destroy(Request $request, $id)
     {

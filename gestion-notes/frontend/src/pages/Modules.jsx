@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Search, Plus, Trash2, User, BookOpen, CheckCircle } from "lucide-react";
 import api from "../services/api";
 import Card from "../components/Card";
@@ -13,6 +13,7 @@ function Modules({ user, onRefresh }) {
   const [search, setSearch] = useState("");
   const [semesterFilter, setSemesterFilter] = useState("S1");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [teacherModalModule, setTeacherModalModule] = useState(null);
 
   useEffect(() => {
     loadModules();
@@ -42,7 +43,7 @@ function Modules({ user, onRefresh }) {
     }
   };
 
-  const columns = [
+  const columns = useMemo(() => [
     {
       header: "Module",
       key: "name",
@@ -93,17 +94,24 @@ function Modules({ user, onRefresh }) {
       render: (row) => <Badge variant="info">{row.semester || "-"}</Badge>,
     },
     {
-      header: "Statut",
-      key: "status",
-      render: () => <Badge variant="success">Actif</Badge>,
+      header: "ECTS",
+      key: "ects",
+      render: (row) => (
+        <span style={{ color: "#64748b", fontSize: "14px" }}>{row.ects != null && row.ects !== "" ? row.ects : "—"}</span>
+      ),
     },
     {
       header: "Actions",
       key: "actions",
       render: (row) => (
         <div style={{ display: "flex", gap: "8px" }}>
-          {(user?.role === "admin" || user?.role === "professor") && (
+          {(user?.role === "director" || user?.role === "professor" || user?.role === "teacher") && (
             <>
+              {user?.role === "director" && (
+                <Button size="sm" variant="ghost" onClick={() => setTeacherModalModule(row)}>
+                  Prof.
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => handleDelete(row.id)}>
                 <Trash2 size={16} style={{ color: "#ef4444" }} />
               </Button>
@@ -112,10 +120,15 @@ function Modules({ user, onRefresh }) {
         </div>
       ),
     },
-  ];
+  ], [user]);
 
   const filteredModules = modules.filter((m) =>
     m.name?.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const assignedTeachersCount = useMemo(
+    () => new Set(modules.map((m) => m.teacher_id).filter(Boolean)).size,
+    [modules]
   );
 
   const headerStyles = {
@@ -131,13 +144,6 @@ function Modules({ user, onRefresh }) {
     display: "flex",
     flexDirection: "column",
     gap: "4px",
-  };
-
-  const titleStyles = {
-    fontSize: "24px",
-    fontWeight: "700",
-    color: "#1e293b",
-    margin: 0,
   };
 
   const subtitleStyles = {
@@ -193,7 +199,6 @@ function Modules({ user, onRefresh }) {
       {/* Header */}
       <div style={headerStyles}>
         <div style={titleSectionStyles}>
-          <h1 style={titleStyles}>Modules</h1>
           <p style={subtitleStyles}>Gérez les modules de formation</p>
         </div>
         <div style={actionsStyles}>
@@ -205,7 +210,7 @@ function Modules({ user, onRefresh }) {
             <option value="S1">Semestre 1</option>
             <option value="S2">Semestre 2</option>
           </select>
-          {(user?.role === "admin" || user?.role === "professor") && (
+          {(user?.role === "director" || user?.role === "professor" || user?.role === "teacher") && (
             <Button onClick={() => setShowAddModal(true)}>
               <Plus size={18} />
               Ajouter un module
@@ -241,10 +246,10 @@ function Modules({ user, onRefresh }) {
           </div>
           <div>
             <div style={{ fontSize: "28px", fontWeight: "700", color: "#1e293b" }}>
-              {modules.length}
+              {assignedTeachersCount}
             </div>
             <div style={{ fontSize: "14px", color: "#64748b" }}>
-              Modules Actifs
+              Enseignants assignes
             </div>
           </div>
         </div>
@@ -285,6 +290,16 @@ function Modules({ user, onRefresh }) {
           }}
         />
       )}
+      {teacherModalModule && (
+        <AssignTeacherModal
+          module={teacherModalModule}
+          onClose={() => setTeacherModalModule(null)}
+          onSuccess={() => {
+            setTeacherModalModule(null);
+            loadModules();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -295,16 +310,30 @@ function AddModuleForm({ user, semesterFilter, onClose, onSuccess }) {
   const [teacherId, setTeacherId] = useState("");
   const [semester, setSemester] = useState(semesterFilter || "S1");
   const [loading, setLoading] = useState(false);
+  const [professors, setProfessors] = useState([]);
+
+  useEffect(() => {
+    if (user?.role !== "director") return;
+    api
+      .get("/study-director/professors")
+      .then((r) => setProfessors(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setProfessors([]));
+  }, [user?.role]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     try {
-      await api.post("/modules", {
-        name,
-        semester,
-        teacher_id: teacherId,
-      });
+      const payload = { name, semester };
+      if (user?.role === "director") {
+        if (!teacherId) {
+          alert("Selectionnez un professeur responsable.");
+          setLoading(false);
+          return;
+        }
+        payload.teacher_id = Number(teacherId);
+      }
+      await api.post("/modules", payload);
       onSuccess();
     } catch (err) {
       console.error("Error creating module:", err);
@@ -407,14 +436,25 @@ function AddModuleForm({ user, semesterFilter, onClose, onSuccess }) {
               <option value="S2">Semestre 2</option>
             </select>
           </div>
-          {user?.role === "admin" && (
-            <Input
-              label="ID du professeur"
-              type="number"
-              placeholder="Ex: 1"
-              value={teacherId}
-              onChange={(e) => setTeacherId(e.target.value)}
-            />
+          {user?.role === "director" && (
+            <div>
+              <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
+                Professeur responsable
+              </label>
+              <select
+                value={teacherId}
+                onChange={(e) => setTeacherId(e.target.value)}
+                required
+                style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
+              >
+                <option value="">Choisir...</option>
+                {professors.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} (#{p.id})
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
 
           <div style={footerStyles}>
@@ -423,6 +463,90 @@ function AddModuleForm({ user, semesterFilter, onClose, onSuccess }) {
             </Button>
             <Button type="submit" isLoading={loading}>
               Créer le module
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AssignTeacherModal({ module, onClose, onSuccess }) {
+  const [teacherId, setTeacherId] = useState(String(module.teacher_id || ""));
+  const [professors, setProfessors] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api
+      .get("/study-director/professors")
+      .then((r) => setProfessors(Array.isArray(r.data) ? r.data : []))
+      .catch(() => setProfessors([]));
+  }, []);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!teacherId) {
+      alert("Choisissez un professeur.");
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.put(`/modules/${module.id}`, { teacher_id: Number(teacherId) });
+      onSuccess();
+    } catch (err) {
+      alert(err?.response?.data?.message || "Erreur");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const overlayStyles = {
+    position: "fixed",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 1000,
+  };
+
+  return (
+    <div style={overlayStyles} onClick={onClose}>
+      <div
+        style={{
+          backgroundColor: "#fff",
+          borderRadius: "16px",
+          padding: "28px",
+          width: "100%",
+          maxWidth: "420px",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 style={{ marginTop: 0 }}>Assigner un professeur</h2>
+        <p style={{ color: "#64748b", fontSize: "14px" }}>{module.name}</p>
+        <form onSubmit={submit} style={{ display: "grid", gap: "14px", marginTop: "16px" }}>
+          <select
+            value={teacherId}
+            onChange={(e) => setTeacherId(e.target.value)}
+            style={{ padding: "12px", borderRadius: "10px", border: "1px solid #e5e7eb" }}
+            required
+          >
+            <option value="">Choisir...</option>
+            {professors.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} (#{p.id})
+              </option>
+            ))}
+          </select>
+          <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Annuler
+            </Button>
+            <Button type="submit" isLoading={loading}>
+              Enregistrer
             </Button>
           </div>
         </form>

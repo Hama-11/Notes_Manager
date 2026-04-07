@@ -71,20 +71,22 @@ function ActorFormModal({ title, initialValues, onClose, onSubmit, loading, endp
           </div>
           <Input label="Adresse" value={form.address || ""} onChange={(e) => handleChange("address", e.target.value)} />
           <Input label="Département" value={form.department || ""} onChange={(e) => handleChange("department", e.target.value)} />
-          <div>
-            <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
-              Semestre (etudiant)
-            </label>
-            <select
-              value={form.semester || ""}
-              onChange={(e) => handleChange("semester", e.target.value)}
-              style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
-            >
-              <option value="">--</option>
-              <option value="S1">Semestre 1</option>
-              <option value="S2">Semestre 2</option>
-            </select>
-          </div>
+          {endpoint === "students" && (
+            <div>
+              <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
+                Semestre
+              </label>
+              <select
+                value={form.semester || ""}
+                onChange={(e) => handleChange("semester", e.target.value)}
+                style={{ width: "100%", padding: "12px 14px", borderRadius: "10px", border: "1.5px solid #e5e7eb" }}
+              >
+                <option value="">--</option>
+                <option value="S1">Semestre 1</option>
+                <option value="S2">Semestre 2</option>
+              </select>
+            </div>
+          )}
           <Input label="Téléphone" value={form.phone || ""} onChange={(e) => handleChange("phone", e.target.value)} />
           <Input label="Date d'inscription" type="date" value={form.enrollment_date || ""} onChange={(e) => handleChange("enrollment_date", e.target.value)} />
           <div>
@@ -115,6 +117,13 @@ function ActorFormModal({ title, initialValues, onClose, onSubmit, loading, endp
             </>
           )}
 
+          {endpoint === "directors" && (
+            <>
+              <Input label="Matricule / ID fonction" value={form.employee_id || ""} onChange={(e) => handleChange("employee_id", e.target.value)} />
+              <Input label="Bureau" value={form.office_address || ""} onChange={(e) => handleChange("office_address", e.target.value)} />
+            </>
+          )}
+
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
             <Button variant="secondary" type="button" onClick={onClose}>Annuler</Button>
             <Button type="submit" isLoading={loading}>{initialValues?.id ? "Mettre à jour" : "Créer"}</Button>
@@ -125,7 +134,7 @@ function ActorFormModal({ title, initialValues, onClose, onSubmit, loading, endp
   );
 }
 
-function ActorManagementPage({ endpoint, title, badgeVariant = "success", canManage = false }) {
+function ActorManagementPage({ endpoint, title, description, badgeVariant = "success", canManage = false }) {
   const [items, setItems] = useState([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -199,7 +208,9 @@ function ActorManagementPage({ endpoint, title, badgeVariant = "success", canMan
     { header: "Username", key: "username", render: (row) => row.username || "-" },
     { header: "CIN", key: "cin", render: (row) => row.cin || "-" },
     { header: "Département", key: "department", render: (row) => row.department || "-" },
-    { header: "Semestre", key: "semester", render: (row) => row.semester || "-" },
+    ...(endpoint === "students"
+      ? [{ header: "Semestre", key: "semester", render: (row) => row.semester || "-" }]
+      : []),
     { header: "Téléphone", key: "phone", render: (row) => row.phone || "-" },
     { header: "Statut", key: "status", render: (row) => row.status || "active" },
     { header: "Rôle", key: "role", render: (row) => <Badge variant={badgeVariant}>{row.role}</Badge> },
@@ -227,8 +238,9 @@ function ActorManagementPage({ endpoint, title, badgeVariant = "success", canMan
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
         <div>
-          <h1 style={{ margin: 0, color: "#1e293b" }}>{title}</h1>
-          <p style={{ marginTop: "6px", color: "#64748b" }}>Liste, ajout et edition de {title.toLowerCase()}.</p>
+          <p style={{ margin: 0, color: "#64748b", fontSize: "15px", maxWidth: "720px" }}>
+            {description || `Liste, ajout et edition de ${title.toLowerCase()}.`}
+          </p>
         </div>
         {canManage && (
           <Button onClick={() => setModalState({ open: true, record: null })}>

@@ -38,9 +38,19 @@ class AdminSeeder extends Seeder
             'role' => 'student',
         ]);
 
-        $this->command->info('Admin, Professor, and Student users created successfully!');
+        // Directeur des etudes : compte dedie (connexion sur /login comme les autres acteurs)
+        User::create([
+            'name' => 'Directeur des etudes',
+            'email' => 'director@gestionnotes.com',
+            'password' => 'director123',
+            'role' => 'director',
+            'department' => 'Direction des etudes',
+        ]);
+
+        $this->command->info('Comptes de test crees.');
         $this->command->info('Admin: admin@gestionnotes.com / admin123');
-        $this->command->info('Professor: professor@gestionnotes.com / professor123');
-        $this->command->info('Student: student@gestionnotes.com / student123');
+        $this->command->info('Professeur: professor@gestionnotes.com / professor123');
+        $this->command->info('Etudiant: student@gestionnotes.com / student123');
+        $this->command->info('Directeur des etudes: director@gestionnotes.com / director123');
     }
 }

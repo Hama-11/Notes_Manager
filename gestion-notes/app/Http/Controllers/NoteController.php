@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Note;
 use App\Models\Module;
+use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AcademicCalculationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class NoteController extends Controller
@@ -69,8 +71,11 @@ class NoteController extends Controller
         $query = Note::with(['student', 'module']);
 
         if ($user->role === 'student') {
+            if (Schema::hasTable('system_settings') && ! SystemSetting::bool('student_results_visible', true)) {
+                return collect([]);
+            }
             $query->where('student_id', $user->id)->where('status', 'publie');
-        } elseif ($user->role === 'professor') {
+        } elseif (in_array($user->role, ['professor', 'teacher'], true)) {
             $query->whereHas('module', function ($moduleQuery) use ($user) {
                 $moduleQuery->where('teacher_id', $user->id);
             });
@@ -99,7 +104,7 @@ class NoteController extends Controller
             'retake_ds' => ['nullable', 'numeric', 'min:0', 'max:20'],
         ]);
 
-        if ($request->user()->role === 'professor') {
+        if (in_array($request->user()->role, ['professor', 'teacher'], true)) {
             $isOwner = Module::where('id', $data['module_id'])
                 ->where('teacher_id', $request->user()->id)
                 ->exists();
@@ -115,6 +120,10 @@ class NoteController extends Controller
             ->where('module_id', $data['module_id'])
             ->first();
 
+        if ($existing && $existing->locked_at !== null) {
+            return response()->json(['message' => 'Cette note est verrouillee apres validation.'], 422);
+        }
+
         $note = $existing ?: new Note();
         $note->student_id = $data['student_id'];
         $note->module_id = $data['module_id'];
@@ -123,10 +132,12 @@ class NoteController extends Controller
         $note->ds = $data['ds'] ?? null;
         $note->retake_ds = $data['retake_ds'] ?? null;
 
-        // Toute modification enseignant/admin repasse en circuit de validation.
+        // Toute modification enseignant repasse en circuit de validation.
         $note->status = 'saisi';
         $note->validated_at = null;
         $note->published_at = null;
+        $note->locked_at = null;
+        $note->director_feedback = null;
         $note->setRelation('module', $module);
         $note->note = $this->calc->computeFinal($note);
         $note->save();
@@ -146,11 +157,14 @@ class NoteController extends Controller
 
     public function validateNote(Request $request, int $id)
     {
-        if ($request->user()->role !== 'admin') {
-            return response()->json(['message' => 'Validation reservee a l administration.'], 403);
+        if ($request->user()->role !== 'director') {
+            return response()->json(['message' => 'Validation reservee au directeur des etudes.'], 403);
         }
 
         $note = Note::with(['student', 'module'])->findOrFail($id);
+        if ($note->locked_at !== null) {
+            return response()->json(['message' => 'Note verrouillee.'], 422);
+        }
         if ($note->status !== 'saisi') {
             return response()->json([
                 'message' => 'Seules les notes en statut "saisi" peuvent etre validees.',
@@ -159,6 +173,34 @@ class NoteController extends Controller
 
         $note->status = 'valide';
         $note->validated_at = now();
+        $note->director_feedback = null;
+        $note->save();
+
+        return $note->fresh(['student', 'module']);
+    }
+
+    public function rejectNote(Request $request, int $id)
+    {
+        if ($request->user()->role !== 'director') {
+            return response()->json(['message' => 'Non autorise.'], 403);
+        }
+
+        $data = $request->validate([
+            'feedback' => ['required', 'string', 'min:5', 'max:2000'],
+        ]);
+
+        $note = Note::with(['student', 'module'])->findOrFail($id);
+        if ($note->locked_at !== null) {
+            return response()->json(['message' => 'Note verrouillee.'], 422);
+        }
+        if (! in_array($note->status, ['saisi', 'valide'], true)) {
+            return response()->json(['message' => 'Statut incompatible avec une demande de revision.'], 422);
+        }
+
+        $note->status = 'saisi';
+        $note->validated_at = null;
+        $note->published_at = null;
+        $note->director_feedback = $data['feedback'];
         $note->save();
 
         return $note->fresh(['student', 'module']);
@@ -166,8 +208,8 @@ class NoteController extends Controller
 
     public function publish(Request $request, int $id)
     {
-        if ($request->user()->role !== 'admin') {
-            return response()->json(['message' => 'Publication reservee a l administration.'], 403);
+        if ($request->user()->role !== 'director') {
+            return response()->json(['message' => 'Publication reservee au directeur des etudes.'], 403);
         }
 
         $note = Note::with(['student', 'module'])->findOrFail($id);
@@ -176,12 +218,16 @@ class NoteController extends Controller
         }
         if ($note->validated_at === null) {
             return response()->json([
-                'message' => 'Impossible de publier une note non validee administrativement.',
+                'message' => 'Impossible de publier une note non validee.',
             ], 422);
         }
 
         $note->status = 'publie';
         $note->published_at = now();
+        if (Schema::hasTable('system_settings') && SystemSetting::bool('lock_grades_on_publish', true)) {
+            $note->locked_at = now();
+        }
+        $note->director_feedback = null;
         $note->save();
 
         return $note->fresh(['student', 'module']);

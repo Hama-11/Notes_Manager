@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Basket;
 use App\Models\Note;
+use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class AcademicResultController extends Controller
 {
@@ -14,6 +16,12 @@ class AcademicResultController extends Controller
         $user = $request->user();
         if ($user->role === 'student' && (int) $user->id !== $studentId) {
             return response()->json(['message' => 'Non autorise.'], 403);
+        }
+
+        if ($user->role === 'student'
+            && Schema::hasTable('system_settings')
+            && ! SystemSetting::bool('student_results_visible', true)) {
+            return response()->json(['message' => 'Les resultats ne sont pas encore accessibles.'], 403);
         }
 
         $semester = strtoupper($semester);

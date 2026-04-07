@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Module;
 use App\Models\Note;
 use App\Models\NoteClaim;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class DashboardController extends Controller
 {
@@ -14,14 +16,14 @@ class DashboardController extends Controller
     {
         $user = $request->user();
 
-        if ($user->role === 'admin') {
+        if ($user->role === 'admin' || $user->role === 'director') {
             $totalModules = Module::count();
             $totalStudents = User::where('role', 'student')->count();
             $totalNotes = Note::count();
             $average = round((float) (Note::avg('note') ?? 0), 2);
             $openClaims = NoteClaim::where('status', 'open')->count();
-            $activities = $this->adminActivities();
-        } elseif ($user->role === 'professor') {
+            $activities = $user->role === 'admin' ? $this->adminActivities() : $this->directorActivities();
+        } elseif ($user->role === 'professor' || $user->role === 'teacher') {
             $moduleIds = Module::where('teacher_id', $user->id)->pluck('id');
             $totalModules = $moduleIds->count();
             $totalStudents = Note::whereIn('module_id', $moduleIds)->distinct('student_id')->count('student_id');
@@ -52,13 +54,29 @@ class DashboardController extends Controller
         ]);
     }
 
+    private function directorActivities(): array
+    {
+        $claims = NoteClaim::with(['note.module', 'student'])->where('status', 'open')->latest()->limit(4)->get();
+
+        return $claims->map(fn ($c) => [
+            'text' => 'Reclamation ouverte — ' . (optional($c->student)->name ?? 'Etudiant'),
+            'time' => optional($c->created_at)->diffForHumans(),
+            'color' => '#f97316',
+        ])->all();
+    }
+
     private function adminActivities(): array
     {
-        $notes = Note::with('module')->latest()->limit(4)->get();
-        return $notes->map(fn ($n) => [
-            'text' => "Note {$n->status} - " . (optional($n->module)->name ?? "Module {$n->module_id}"),
-            'time' => optional($n->updated_at)->diffForHumans(),
-            'color' => $n->status === 'publie' ? '#14b8a6' : ($n->status === 'valide' ? '#4f46e5' : '#f97316'),
+        if (! Schema::hasTable('activity_logs')) {
+            return [];
+        }
+
+        $logs = ActivityLog::query()->with('user:id,name')->orderByDesc('id')->limit(8)->get();
+
+        return $logs->map(fn ($l) => [
+            'text' => $l->action . (optional($l->user)->name ? ' — ' . $l->user->name : ''),
+            'time' => optional($l->created_at)->diffForHumans(),
+            'color' => str_contains($l->action, 'failed') ? '#ef4444' : '#6366f1',
         ])->all();
     }
 

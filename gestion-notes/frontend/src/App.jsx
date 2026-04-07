@@ -12,6 +12,16 @@ import Profile from "./pages/Profile";
 import StudentManagement from "./pages/actors/StudentManagement";
 import ProfessorManagement from "./pages/actors/ProfessorManagement";
 import AdminManagement from "./pages/actors/AdminManagement";
+import DirectorManagement from "./pages/actors/DirectorManagement";
+import StudyDirectorOverview from "./pages/studyDirector/StudyDirectorOverview";
+import StudyDirectorValidate from "./pages/studyDirector/StudyDirectorValidate";
+import StudentDossiers from "./pages/studyDirector/StudentDossiers";
+import AcademicExceptionsPage from "./pages/studyDirector/AcademicExceptionsPage";
+import StudyDirectorReports from "./pages/studyDirector/StudyDirectorReports";
+import StudyDirectorAnnouncements from "./pages/studyDirector/StudyDirectorAnnouncements";
+import ClassAssignments from "./pages/studyDirector/ClassAssignments";
+import AdminSettings from "./pages/AdminSettings";
+import AdminActivityLogs from "./pages/AdminActivityLogs";
 import { Search, Plus, User, BookOpen, Trash2, FileText, TrendingUp, Award } from "lucide-react";
 import api from "./services/api";
 import Card from "./components/Card";
@@ -20,12 +30,21 @@ import Button from "./components/Button";
 import Input from "./components/Input";
 import Badge from "./components/Badge";
 
+function normalizeUser(rawUser) {
+  if (!rawUser) return null;
+  const role = String(rawUser.role || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
+  if (role === "study_director" || role === "directeur" || role === "directeur_des_etudes") {
+    return { ...rawUser, role: "director" };
+  }
+  return rawUser;
+}
+
 // Notes component - inline to avoid path issues
 function Notes({ user, onRefresh }) {
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState(user?.role === "admin" ? "saisi" : "all");
+  const [statusFilter, setStatusFilter] = useState(user?.role === "director" ? "saisi" : "all");
   const [showAddModal, setShowAddModal] = useState(false);
 
   useEffect(() => {
@@ -33,8 +52,10 @@ function Notes({ user, onRefresh }) {
   }, []);
 
   useEffect(() => {
-    if (user?.role !== "admin") {
+    if (user?.role !== "director") {
       setStatusFilter("all");
+    } else {
+      setStatusFilter("saisi");
     }
   }, [user?.role]);
 
@@ -71,7 +92,8 @@ function Notes({ user, onRefresh }) {
     return { variant: "danger", label: "Insuffisant" };
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status, row) => {
+    if (row?.locked_at) return { variant: "default", label: "Verrouille" };
     if (status === "publie") return { variant: "success", label: "Publie" };
     if (status === "valide") return { variant: "primary", label: "Valide" };
     return { variant: "warning", label: "Saisi" };
@@ -83,7 +105,21 @@ function Notes({ user, onRefresh }) {
       loadNotes();
     } catch (err) {
       console.error(`Error ${action} note:`, err);
-      alert("Action impossible");
+      alert(err?.response?.data?.message || "Action impossible");
+    }
+  };
+
+  const rejectNote = async (id) => {
+    const feedback = window.prompt("Motif de la demande de revision (obligatoire) :");
+    if (!feedback || feedback.trim().length < 5) {
+      alert("Message trop court.");
+      return;
+    }
+    try {
+      await api.post(`/notes/${id}/reject`, { feedback: feedback.trim() });
+      loadNotes();
+    } catch (err) {
+      alert(err?.response?.data?.message || "Action impossible");
     }
   };
 
@@ -162,26 +198,42 @@ function Notes({ user, onRefresh }) {
       header: "Workflow",
       key: "status",
       render: (row) => {
-        const s = getStatusBadge(row.status);
+        const s = getStatusBadge(row.status, row);
         return <Badge variant={s.variant}>{s.label}</Badge>;
       },
+    },
+    {
+      header: "Retour direction",
+      key: "director_feedback",
+      render: (row) => (
+        <span style={{ fontSize: "12px", color: "#64748b", maxWidth: "200px", display: "inline-block" }}>
+          {row.director_feedback || "—"}
+        </span>
+      ),
     },
     {
       header: "Actions",
       key: "actions",
       render: (row) => (
-        <div style={{ display: "flex", gap: "8px" }}>
-          {user?.role === "admin" && row.status === "saisi" && (
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          {user?.role === "director" && !row.locked_at && row.status === "saisi" && (
             <Button size="sm" variant="ghost" onClick={() => updateStatus(row.id, "validate")}>
               Valider
             </Button>
           )}
-          {user?.role === "admin" && row.status === "valide" && (
+          {user?.role === "director" && !row.locked_at && row.status === "valide" && (
             <Button size="sm" variant="ghost" onClick={() => updateStatus(row.id, "publish")}>
               Publier
             </Button>
           )}
-          {(user?.role === "admin" || user?.role === "professor") && (
+          {user?.role === "director" && !row.locked_at && (row.status === "saisi" || row.status === "valide") && (
+            <Button size="sm" variant="secondary" onClick={() => rejectNote(row.id)}>
+              Revision
+            </Button>
+          )}
+          {((user?.role === "director" && !row.locked_at) ||
+            user?.role === "professor" ||
+            user?.role === "teacher") && (
             <Button size="sm" variant="ghost" onClick={() => handleDelete(row.id)}>
               <Trash2 size={16} style={{ color: "#ef4444" }} />
             </Button>
@@ -215,13 +267,6 @@ function Notes({ user, onRefresh }) {
     display: "flex",
     flexDirection: "column",
     gap: "4px",
-  };
-
-  const titleStyles = {
-    fontSize: "24px",
-    fontWeight: "700",
-    color: "#1e293b",
-    margin: 0,
   };
 
   const subtitleStyles = {
@@ -280,7 +325,6 @@ function Notes({ user, onRefresh }) {
       {/* Header */}
       <div style={headerStyles}>
         <div style={titleSectionStyles}>
-          <h1 style={titleStyles}>Notes</h1>
           <p style={subtitleStyles}>Gérez les notes des étudiants</p>
         </div>
         {(user?.role === "admin" || user?.role === "professor" || user?.role === "teacher") && (
@@ -357,7 +401,7 @@ function Notes({ user, onRefresh }) {
               icon={<Search size={18} />}
             />
           </div>
-          {user?.role === "admin" && (
+          {user?.role === "director" && (
             <div style={{ minWidth: "220px" }}>
               <select
                 value={statusFilter}
@@ -587,7 +631,7 @@ function AddNoteForm({ user, onClose, onSuccess }) {
 
   return (
     <div style={overlayStyles} onClick={onClose}>
-      <div style={modalStyles} onClick={(e) => e.stopPropagation()}>
+      <div style={modalStyles} onClick={(e) => e.stopPropagation()} data-testid="notes-add-note-modal">
         <div style={headerStyles}>
           <h2 style={titleStyles}>Saisie des notes par matiere</h2>
           <button style={closeButtonStyles} onClick={onClose}>
@@ -723,7 +767,7 @@ function App() {
     const token = localStorage.getItem("token");
     
     if (storedUser && token) {
-      setUser(JSON.parse(storedUser));
+      setUser(normalizeUser(JSON.parse(storedUser)));
     }
     setLoading(false);
   }, []);
@@ -736,6 +780,8 @@ function App() {
   };
 
   // Protected route wrapper
+  const studyAccess = user?.role === "director";
+
   const ProtectedRoute = ({ children }) => {
     if (loading) {
       return (
@@ -792,11 +838,11 @@ function App() {
           path="/modules"
           element={
             <ProtectedRoute>
-              <Dashboard 
-                user={user} 
-                onLogout={handleLogout} 
-                content={<Modules user={user} />} 
-              />
+              {user?.role === "admin" ? (
+                <Navigate to="/" replace />
+              ) : (
+                <Dashboard user={user} onLogout={handleLogout} content={<Modules user={user} />} />
+              )}
             </ProtectedRoute>
           }
         />
@@ -804,11 +850,11 @@ function App() {
           path="/notes"
           element={
             <ProtectedRoute>
-              <Dashboard 
-                user={user} 
-                onLogout={handleLogout} 
-                content={<Notes user={user} />} 
-              />
+              {user?.role === "admin" ? (
+                <Navigate to="/" replace />
+              ) : (
+                <Dashboard user={user} onLogout={handleLogout} content={<Notes user={user} />} />
+              )}
             </ProtectedRoute>
           }
         />
@@ -816,11 +862,11 @@ function App() {
           path="/average"
           element={
             <ProtectedRoute>
-              <Dashboard 
-                user={user} 
-                onLogout={handleLogout} 
-                content={<Average user={user} />} 
-              />
+              {user?.role === "admin" ? (
+                <Navigate to="/" replace />
+              ) : (
+                <Dashboard user={user} onLogout={handleLogout} content={<Average user={user} />} />
+              )}
             </ProtectedRoute>
           }
         />
@@ -870,6 +916,126 @@ function App() {
             <ProtectedRoute>
               {user?.role === "admin" ? (
                 <Dashboard user={user} onLogout={handleLogout} content={<AdminManagement user={user} />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/directors"
+          element={
+            <ProtectedRoute>
+              {user?.role === "admin" ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<DirectorManagement user={user} />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/study-director"
+          element={
+            <ProtectedRoute>
+              {studyAccess ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<StudyDirectorOverview />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/study-director/validate"
+          element={
+            <ProtectedRoute>
+              {studyAccess ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<StudyDirectorValidate />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/study-director/dossiers"
+          element={
+            <ProtectedRoute>
+              {studyAccess ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<StudentDossiers />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/study-director/exceptions"
+          element={
+            <ProtectedRoute>
+              {studyAccess ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<AcademicExceptionsPage />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/study-director/reports"
+          element={
+            <ProtectedRoute>
+              {studyAccess ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<StudyDirectorReports />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/study-director/announcements"
+          element={
+            <ProtectedRoute>
+              {studyAccess ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<StudyDirectorAnnouncements />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/study-director/classes"
+          element={
+            <ProtectedRoute>
+              {studyAccess ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<ClassAssignments />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/settings"
+          element={
+            <ProtectedRoute>
+              {user?.role === "admin" ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<AdminSettings />} />
+              ) : (
+                <Navigate to="/" replace />
+              )}
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/logs"
+          element={
+            <ProtectedRoute>
+              {user?.role === "admin" ? (
+                <Dashboard user={user} onLogout={handleLogout} content={<AdminActivityLogs />} />
               ) : (
                 <Navigate to="/" replace />
               )}

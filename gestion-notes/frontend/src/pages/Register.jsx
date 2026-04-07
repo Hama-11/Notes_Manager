@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Mail, Lock, User, GraduationCap } from "lucide-react";
 import Input from "../components/Input";
@@ -17,6 +17,14 @@ function Register() {
   const [profilePicture, setProfilePicture] = useState(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [platformName, setPlatformName] = useState("");
+
+  useEffect(() => {
+    api
+      .get("/platform-info")
+      .then((res) => setPlatformName(res.data?.platform_name || "Gestion des notes"))
+      .catch(() => setPlatformName("Gestion des notes"));
+  }, []);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -170,12 +178,14 @@ function Register() {
             <GraduationCap size={28} />
           </div>
           <span style={{ fontSize: "24px", fontWeight: "700", color: "#1e293b" }}>
-            GestionNotes
+            {platformName}
           </span>
         </div>
 
-        <h1 style={titleStyles}>Créer un compte</h1>
-        <p style={subtitleStyles}>Rejoignez notre plateforme académique</p>
+        <h1 style={titleStyles}>Inscription</h1>
+        <p style={subtitleStyles}>
+          Compte étudiant ou enseignant (validation par l&apos;administration)
+        </p>
 
         {error && <div style={errorStyles}>{error}</div>}
 
@@ -232,7 +242,7 @@ function Register() {
             label="Mot de passe"
             name="password"
             type="password"
-            placeholder="••••••••"
+            placeholder="Mot de passe"
             value={formData.password}
             onChange={handleChange}
             required
@@ -243,7 +253,7 @@ function Register() {
             label="Confirmer le mot de passe"
             name="password_confirmation"
             type="password"
-            placeholder="••••••••"
+            placeholder="Confirmer le mot de passe"
             value={formData.password_confirmation}
             onChange={handleChange}
             required

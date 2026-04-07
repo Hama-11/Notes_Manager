@@ -81,7 +81,6 @@ function Profile({ user }) {
 
   return (
     <div>
-      <h1 style={{ marginTop: 0 }}>Mon Profil</h1>
       <p style={{ color: "#64748b", marginTop: 0 }}>Mettez a jour vos informations personnelles et votre photo.</p>
 
       <Card>

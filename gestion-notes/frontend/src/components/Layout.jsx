@@ -14,8 +14,12 @@ import {
   GraduationCap,
   Bell,
   Edit3,
+  BarChart3,
+  ClipboardCheck,
+  Settings,
+  ScrollText,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Badge from "./Badge";
 import api from "../services/api";
 
@@ -39,6 +43,16 @@ function Layout({ children, user, onLogout, title }) {
     bio: user?.bio || "",
   });
   const [profilePicture, setProfilePicture] = useState(null);
+  const [platformName, setPlatformName] = useState("Gestion des notes");
+
+  useEffect(() => {
+    api
+      .get("/platform-info")
+      .then((res) => {
+        if (res.data?.platform_name) setPlatformName(res.data.platform_name);
+      })
+      .catch(() => {});
+  }, []);
 
   const loadNotifications = async () => {
     try {
@@ -90,29 +104,50 @@ function Layout({ children, user, onLogout, title }) {
     const items = [
       { to: "/", icon: LayoutDashboard, label: "Tableau de bord" },
       { to: "/profile", icon: User, label: "Mon Profil" },
-      { to: "/modules", icon: BookOpen, label: "Modules" },
-      { to: "/notes", icon: ClipboardList, label: "Notes" },
-      { to: "/average", icon: Calculator, label: "Moyennes" },
-      { to: "/claims", icon: FileText, label: "Reclamations" },
     ];
-    
-    // Add student-specific items
+
     if (user?.role === "student") {
       items.push(
-        { to: "/transcript", icon: FileText, label: "Relevé de notes" }
+        { to: "/average", icon: Calculator, label: "Moyennes" },
+        { to: "/claims", icon: FileText, label: "Reclamations" },
+        { to: "/transcript", icon: FileText, label: "Releve de notes" }
       );
     }
-    
-    // Add admin-specific items
+
+    if (user?.role === "director" || user?.role === "professor" || user?.role === "teacher") {
+      items.push(
+        { to: "/modules", icon: BookOpen, label: "Modules" },
+        { to: "/notes", icon: ClipboardList, label: "Notes" },
+        { to: "/average", icon: Calculator, label: "Moyennes" },
+        { to: "/claims", icon: FileText, label: "Reclamations" }
+      );
+    }
+
     if (user?.role === "admin") {
       items.push(
-        { to: "/admin", icon: Shield, label: "Administration", section: "Admin" },
+        { to: "/claims", icon: FileText, label: "Reclamations" },
+        { to: "/admin", icon: Shield, label: "Utilisateurs (liste)", section: "Admin" },
         { to: "/students", icon: Users, label: "Etudiants", section: "Admin" },
         { to: "/professors", icon: Users, label: "Professeurs", section: "Admin" },
-        { to: "/admins", icon: Shield, label: "Admins", section: "Admin" }
+        { to: "/admins", icon: Shield, label: "Admins", section: "Admin" },
+        { to: "/directors", icon: Users, label: "Directeurs etudes", section: "Admin" },
+        { to: "/admin/settings", icon: Settings, label: "Configuration systeme", section: "Admin" },
+        { to: "/admin/logs", icon: ScrollText, label: "Journal d activite", section: "Admin" }
       );
     }
-    
+
+    if (user?.role === "director") {
+      items.push(
+        { to: "/study-director", icon: BarChart3, label: "Pilotage", section: "Direction" },
+        { to: "/study-director/validate", icon: ClipboardCheck, label: "Validation semestre", section: "Direction" },
+        { to: "/study-director/dossiers", icon: Users, label: "Dossiers etudiants", section: "Direction" },
+        { to: "/study-director/classes", icon: Users, label: "Affectation classes", section: "Direction" },
+        { to: "/study-director/exceptions", icon: FileText, label: "Exceptions", section: "Direction" },
+        { to: "/study-director/reports", icon: BarChart3, label: "Rapports", section: "Direction" },
+        { to: "/study-director/announcements", icon: FileText, label: "Annonces", section: "Direction" }
+      );
+    }
+
     return items;
   };
 
@@ -121,11 +156,14 @@ function Layout({ children, user, onLogout, title }) {
     const sections = {
       main: [],
       admin: [],
+      direction: [],
     };
-    
-    items.forEach(item => {
+
+    items.forEach((item) => {
       if (item.section === "Admin") {
         sections.admin.push(item);
+      } else if (item.section === "Direction") {
+        sections.direction.push(item);
       } else {
         sections.main.push(item);
       }
@@ -143,6 +181,8 @@ function Layout({ children, user, onLogout, title }) {
         return "primary";
       case "student":
         return "success";
+      case "director":
+        return "primary";
       default:
         return "default";
     }
@@ -340,6 +380,16 @@ function Layout({ children, user, onLogout, title }) {
       case "/claims": return "Gestion des Reclamations";
       case "/profile": return "Mon Profil";
       case "/transcript": return "Relevé de Notes";
+      case "/study-director": return "Pilotage";
+      case "/study-director/validate": return "Validation resultats";
+      case "/study-director/dossiers": return "Dossiers etudiants";
+      case "/study-director/exceptions": return "Exceptions";
+      case "/study-director/reports": return "Rapports";
+      case "/study-director/announcements": return "Annonces";
+      case "/directors": return "Directeurs etudes";
+      case "/admin/settings": return "Configuration systeme";
+      case "/admin/logs": return "Journal d activite";
+      case "/study-director/classes": return "Affectation classes";
       default: return "Tableau de Bord";
     }
   };
@@ -352,7 +402,7 @@ function Layout({ children, user, onLogout, title }) {
           <div style={logoIconStyles}>
             <GraduationCap size={22} />
           </div>
-          {sidebarOpen && <span style={logoTextStyles}>GestionNotes</span>}
+          {sidebarOpen && <span style={logoTextStyles}>{platformName}</span>}
         </div>
 
         <nav style={navStyles}>
@@ -391,6 +441,26 @@ function Layout({ children, user, onLogout, title }) {
                       ? "rgba(239, 68, 68, 0.1)"
                       : "transparent",
                     color: isActive ? "#ef4444" : "#64748b",
+                  })}
+                >
+                  <item.icon size={20} />
+                  {sidebarOpen && <span>{item.label}</span>}
+                </NavLink>
+              ))}
+            </>
+          )}
+
+          {sections.direction.length > 0 && (
+            <>
+              {sidebarOpen && <div style={sectionTitleStyles}>Direction des etudes</div>}
+              {sections.direction.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  style={({ isActive }) => ({
+                    ...navItemBaseStyles,
+                    backgroundColor: isActive ? "rgba(79, 70, 229, 0.12)" : "transparent",
+                    color: isActive ? "#4f46e5" : "#64748b",
                   })}
                 >
                   <item.icon size={20} />
@@ -505,7 +575,9 @@ function Layout({ children, user, onLogout, title }) {
                   ) : notifications.map((n) => (
                     <div key={n.id} style={{ padding: "8px", borderBottom: "1px solid #f1f5f9" }}>
                       <div style={{ fontSize: "13px", color: "#1e293b" }}>{n.text}</div>
-                      <div style={{ fontSize: "11px", color: "#94a3b8" }}>{n.time}</div>
+                      {n.time ? (
+                        <div style={{ fontSize: "11px", color: "#94a3b8" }}>{n.time}</div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -513,6 +585,7 @@ function Layout({ children, user, onLogout, title }) {
             </div>
             <Badge variant={getRoleBadgeVariant(user?.role)}>
               {user?.role === "admin" && "Administrateur"}
+              {user?.role === "director" && "Directeur des etudes"}
               {(user?.role === "teacher" || user?.role === "professor") && "Professeur"}
               {user?.role === "student" && "Étudiant"}
             </Badge>

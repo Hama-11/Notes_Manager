@@ -13,18 +13,18 @@ test.describe("Parcours etudiant", () => {
 
     await page.getByRole("link", { name: "Moyennes" }).click();
     await expect(page).toHaveURL(/\/average$/);
-    await expect(page.getByRole("heading", { name: "Calcul des Moyennes", exact: true }).first()).toBeVisible();
+    await expect(page.locator("header").getByRole("heading", { name: "Calcul des Moyennes" })).toBeVisible();
 
-    await page.getByRole("link", { name: "Relevé de notes" }).click();
+    await page.getByRole("link", { name: /Releve de notes|Relevé de notes/ }).click();
     await expect(page).toHaveURL(/\/transcript$/);
   });
 
   test("soumettre une reclamation", async ({ page }) => {
     await page.goto("/claims");
-    await expect(page.getByText("Gestion des Reclamations")).toBeVisible();
+    await expect(page.locator("header").getByRole("heading", { name: "Reclamations" })).toBeVisible();
 
-    await page.locator("form input").nth(0).fill("20");
-    await page.locator("form input").nth(1).fill("Verifier la coherence de la note DS.");
+    await page.locator("form input[type='number']").fill("20");
+    await page.locator("form").getByRole("textbox").fill("Verifier la coherence de la note DS.");
     await page.getByRole("button", { name: "Envoyer reclamation" }).click();
     await expect(page.getByText(/Verifier ma note DS|coherence/i)).toBeVisible();
   });

@@ -1,144 +1,462 @@
 export const users = {
-  admin: { id: 1, name: "Admin User", email: "admin@test.com", role: "admin" },
-  professor: { id: 2, name: "Prof User", email: "prof@test.com", role: "professor" },
-  student: { id: 3, name: "Student User", email: "student@test.com", role: "student" },
+  admin: { id: 1, name: "Admin User", email: "admin@test.com", role: "admin", status: "active" },
+  professor: { id: 2, name: "Prof User", email: "prof@test.com", role: "professor", status: "active" },
+  student: { id: 3, name: "Student User", email: "student@test.com", role: "student", status: "active", semester: "S1" },
+  director: { id: 4, name: "Director User", email: "director@test.com", role: "director", status: "active" },
 };
 
 const dashboardByRole = {
   admin: { stats: { total_modules: 12, total_students: 220, total_notes: 840, average: 12.9 }, activities: [] },
   professor: { stats: { total_modules: 4, total_students: 120, total_notes: 390, average: 13.4 }, activities: [] },
   student: { stats: { total_modules: 6, total_students: 0, total_notes: 24, average: 14.2 }, activities: [] },
+  director: { stats: { total_modules: 8, total_students: 180, total_notes: 500, average: 12.5 }, activities: [] },
 };
 
+const studentSemesterSummary = {
+  student_id: 3,
+  semester: "S1",
+  general_average: 13.5,
+  basket_results: [
+    { basket_id: 1, basket_name: "Tronc commun", average: 14, status: "V" },
+  ],
+  non_validated_baskets: 0,
+  year_validated: true,
+  rachat: "none",
+  ects: 30,
+};
+
+function fulfillJson(route, status, body) {
+  return route.fulfill({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+}
+
+function pathnameOf(url) {
+  const href = typeof url === "string" ? url : url.href;
+  return new URL(href).pathname.replace(/\/$/, "");
+}
+
+function parsePathUsers(url) {
+  const p = pathnameOf(url);
+  const m = p.match(/\/users\/(\d+)$/);
+  if (m) return { type: "item", id: parseInt(m[1], 10) };
+  if (/\/users$/.test(p)) return { type: "collection" };
+  return { type: "none" };
+}
+
+/**
+ * Intercepte les appels API pour les tests E2E (sans backend Laravel).
+ * Chaque page obtient sa propre copie mutable de la liste utilisateurs (closure).
+ */
 export async function mockCoreApi(page, role = "admin") {
   const user = users[role];
 
+  let usersList = [
+    { id: 1, name: "Admin User", email: "admin@test.com", role: "admin", status: "active" },
+    { id: 2, name: "Prof User", email: "prof@test.com", role: "professor", status: "active" },
+    { id: 3, name: "Student User", email: "student@test.com", role: "student", status: "active", semester: "S1" },
+    { id: 4, name: "Director User", email: "director@test.com", role: "director", status: "active", department: "Scolarite" },
+  ];
+
+  let directorsList = [
+    { id: 4, name: "Director User", email: "director@test.com", role: "director", status: "active", department: "Scolarite" },
+  ];
+
+  let settingsPayload = {
+    platform_name: "Plateforme test",
+    academic_year: "2025-2026",
+    active_semesters: ["S1", "S2"],
+    student_results_visible: true,
+    lock_grades_on_publish: false,
+  };
+
   await page.route("**/api/login", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ token: "fake-token", user }),
+    await fulfillJson(route, 200, { token: "fake-token", user });
+  });
+
+  await page.route("**/api/platform-info", async (route) => {
+    await fulfillJson(route, 200, {
+      platform_name: "Gestion des notes (test)",
+      academic_year: "2025-2026",
+      active_semesters: ["S1", "S2"],
     });
   });
 
-  await page.route("**/api/dashboard/stats", async (route) => {
+  await page.route("**/api/notifications", async (route) => {
+    await fulfillJson(route, 200, []);
+  });
+
+  await page.route("**/api/profile", async (route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      await fulfillJson(route, 200, { ...user, name: user.name });
+      return;
+    }
+    await route.fulfill({ status: 405, body: "Method Not Allowed" });
+  });
+
+  await page.route((url) => parsePathUsers(url).type !== "none", async (route) => {
+    const parsed = parsePathUsers(new URL(route.request().url()));
+    const method = route.request().method();
+
+    if (parsed.type === "collection") {
+      if (method === "GET") {
+        await fulfillJson(route, 200, usersList);
+        return;
+      }
+      if (method === "POST") {
+        let body = {};
+        try {
+          body = route.request().postDataJSON() || {};
+        } catch {
+          body = {};
+        }
+        const nextId = Math.max(0, ...usersList.map((x) => x.id)) + 1;
+        const u = {
+          id: nextId,
+          name: body.name || "Nouveau",
+          email: body.email || `user${nextId}@test.com`,
+          role: body.role || "student",
+          status: "active",
+          semester: body.role === "student" ? body.semester || "S1" : null,
+        };
+        usersList.push(u);
+        await fulfillJson(route, 201, u);
+        return;
+      }
+    }
+
+    if (parsed.type === "item") {
+      const idx = usersList.findIndex((u) => u.id === parsed.id);
+      if (method === "PUT") {
+        let body = {};
+        try {
+          body = route.request().postDataJSON() || {};
+        } catch {
+          body = {};
+        }
+        if (idx >= 0) {
+          usersList[idx] = { ...usersList[idx], ...body };
+          if (body.password !== undefined) delete usersList[idx].password;
+        }
+        await fulfillJson(route, 200, idx >= 0 ? usersList[idx] : {});
+        return;
+      }
+      if (method === "DELETE") {
+        usersList = usersList.filter((u) => u.id !== parsed.id);
+        await route.fulfill({ status: 204, body: "" });
+        return;
+      }
+    }
+
+    await route.continue();
+  });
+
+  await page.route("**/api/directors/*", async (route) => {
+    const method = route.request().method();
+    const m = route.request().url().match(/\/directors\/(\d+)/);
+    const id = m ? parseInt(m[1], 10) : 0;
+    const idx = directorsList.findIndex((u) => u.id === id);
+
+    if (method === "PUT") {
+      let body = {};
+      try {
+        body = route.request().postDataJSON() || {};
+      } catch {
+        body = {};
+      }
+      if (idx >= 0) {
+        directorsList[idx] = { ...directorsList[idx], ...body };
+        if (body.password !== undefined) delete directorsList[idx].password;
+      }
+      await fulfillJson(route, 200, idx >= 0 ? directorsList[idx] : {});
+      return;
+    }
+    if (method === "DELETE") {
+      directorsList = directorsList.filter((u) => u.id !== id);
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.route("**/api/directors", async (route) => {
+    const method = route.request().method();
+    if (method === "GET") {
+      await fulfillJson(route, 200, directorsList);
+      return;
+    }
+    if (method === "POST") {
+      let body = {};
+      try {
+        body = route.request().postDataJSON() || {};
+      } catch {
+        body = {};
+      }
+      const nextId = Math.max(0, ...directorsList.map((x) => x.id), 100) + 1;
+      const d = {
+        id: nextId,
+        name: body.name || "Directeur",
+        email: body.email || `dir${nextId}@test.com`,
+        role: "director",
+        status: body.status || "active",
+        department: body.department || null,
+      };
+      directorsList.push(d);
+      await fulfillJson(route, 201, d);
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.route("**/api/admin/settings", async (route) => {
+    const method = route.request().method();
+    if (method === "GET") {
+      await fulfillJson(route, 200, { ...settingsPayload });
+      return;
+    }
+    if (method === "PUT") {
+      let body = {};
+      try {
+        body = route.request().postDataJSON() || {};
+      } catch {
+        body = {};
+      }
+      settingsPayload = { ...settingsPayload, ...body };
+      await fulfillJson(route, 200, { ...settingsPayload });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.route("**/api/admin/roles-matrix", async (route) => {
+    await fulfillJson(route, 200, {
+      roles: ["admin", "director", "professor", "student"],
+      description: {
+        admin: "Systeme technique.",
+        director: "Pilotage academique.",
+        professor: "Saisie des notes.",
+        student: "Consultation des resultats.",
+      },
+      authorization: "Policies Laravel.",
+    });
+  });
+
+  await page.route("**/api/admin/maintenance-hint", async (route) => {
+    await fulfillJson(route, 200, {
+      backup: "Sauvegarder la base regulierement.",
+      updates: "Tester en staging avant production.",
+    });
+  });
+
+  await page.route("**/api/admin/activity-logs**", async (route) => {
+    await fulfillJson(route, 200, {
+      data: [
+        {
+          id: 1,
+          action: "login_success",
+          ip: "127.0.0.1",
+          created_at: "2026-04-05T10:00:00.000000Z",
+          user: { id: 1, name: "Admin User", email: "admin@test.com", role: "admin" },
+        },
+      ],
+      current_page: 1,
+      last_page: 1,
+      per_page: 30,
+      total: 1,
+    });
+  });
+
+  await page.route((url) => /\/study-director\/students\/\d+\/dossier$/.test(pathnameOf(url)), async (route) => {
+    await fulfillJson(route, 200, {
+      student: { id: 3, name: "Student User", email: "student@test.com" },
+      notes: [],
+      averages: {},
+    });
+  });
+
+  await page.route((url) => /\/study-director\/students$/.test(pathnameOf(url)), async (route) => {
+    await fulfillJson(route, 200, [
+      { id: 3, name: "Student User", email: "student@test.com", group_class: "INFO1", field_of_study: "INFO" },
+    ]);
+  });
+
+  await page.route("**/api/study-director/overview", async (route) => {
+    await fulfillJson(route, 200, {
+      kpis: {
+        total_students: 120,
+        published_notes: 400,
+        global_average: 12.5,
+        open_claims: 2,
+        students_in_difficulty: 5,
+        pending_validations: 3,
+      },
+    });
+  });
+
+  await page.route("**/api/study-director/validate-semester", async (route) => {
+    await fulfillJson(route, 200, { ok: true });
+  });
+
+  await page.route("**/api/study-director/students/assign-class", async (route) => {
+    await fulfillJson(route, 200, { ok: true, updated: 2 });
+  });
+
+  await page.route("**/api/study-director/professors**", async (route) => {
+    await fulfillJson(route, 200, [{ id: 2, name: "Prof User", email: "prof@test.com" }]);
+  });
+
+  await page.route("**/api/study-director/reports/export.csv**", async (route) => {
     await route.fulfill({
       status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(dashboardByRole[role]),
+      headers: { "Content-Type": "text/csv; charset=utf-8" },
+      body: "module,effectif\nAlgorithmique,10\n",
     });
+  });
+
+  await page.route("**/api/study-director/reports**", async (route) => {
+    if (route.request().url().includes("export.csv")) {
+      await route.fallback();
+      return;
+    }
+    await fulfillJson(route, 200, {
+      modules: [
+        {
+          module_id: 10,
+          module_label: "Algorithmique",
+          sample_size: 24,
+          average: 13.2,
+          std_dev: 2.1,
+        },
+      ],
+      per_student_averages: null,
+    });
+  });
+
+  await page.route("**/api/academic-exceptions**", async (route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      await fulfillJson(route, 201, { id: 1 });
+      return;
+    }
+    await fulfillJson(route, 200, []);
+  });
+
+  await page.route("**/api/announcements**", async (route) => {
+    const method = route.request().method();
+    if (method === "POST") {
+      await fulfillJson(route, 201, { id: 1, title: "Annonce test" });
+      return;
+    }
+    await fulfillJson(route, 200, []);
+  });
+
+  await page.route("**/api/dashboard/stats", async (route) => {
+    await fulfillJson(route, 200, dashboardByRole[role] || dashboardByRole.admin);
   });
 
   await page.route("**/api/modules*", async (route) => {
     if (route.request().method() === "POST") {
-      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: 99 }) });
+      await fulfillJson(route, 201, { id: 99, name: "Nouveau module", semester: "S1" });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        { id: 10, name: "Algorithmique", semester: "S1", teacher: { id: 2, name: "Prof User" } },
-        { id: 11, name: "Base de donnees", semester: "S2", teacher: { id: 2, name: "Prof User" } },
-      ]),
-    });
+    await fulfillJson(route, 200, [
+      { id: 10, name: "Algorithmique", semester: "S1", ects: 6, teacher_id: 2, teacher: { id: 2, name: "Prof User" } },
+      { id: 11, name: "Base de donnees", semester: "S2", ects: 5, teacher_id: 2, teacher: { id: 2, name: "Prof User" } },
+    ]);
   });
 
   await page.route("**/api/notes/students*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        { id: 3, name: "Student User", department: "INFO" },
-        { id: 4, name: "Student Two", department: "INFO" },
-      ]),
-    });
+    await fulfillJson(route, 200, [
+      { id: 3, name: "Student User", group_class: "INFO1", department: "INFO" },
+      { id: 4, name: "Student Two", group_class: "INFO1", department: "INFO" },
+    ]);
   });
 
   await page.route("**/api/notes*", async (route) => {
     const method = route.request().method();
     if (method === "POST") {
-      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: 20, note: 14 }) });
+      await fulfillJson(route, 201, { id: 20, note: 14, student_id: 3, module_id: 10, status: "saisi" });
       return;
     }
     if (method === "DELETE") {
-      await route.fulfill({ status: 204, contentType: "application/json", body: "" });
+      await route.fulfill({ status: 204, body: "" });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        {
-          id: 20,
-          student_id: 3,
-          module_id: 10,
-          note: 14.5,
-          status: "saisi",
-          student: { name: "Student User" },
-          module: { name: "Algorithmique" },
-          created_at: "2026-03-31T10:00:00.000Z",
-        },
-      ]),
-    });
+    await fulfillJson(route, 200, [
+      {
+        id: 20,
+        student_id: 3,
+        module_id: 10,
+        note: 14.5,
+        status: "publie",
+        student: { name: "Student User" },
+        module: { name: "Algorithmique", semester: "S1" },
+        created_at: "2026-03-31T10:00:00.000Z",
+      },
+    ]);
+  });
+
+  await page.route("**/api/results/**", async (route) => {
+    await fulfillJson(route, 200, studentSemesterSummary);
   });
 
   await page.route("**/api/claims*", async (route) => {
     if (route.request().url().includes("/resolve")) {
-      await route.fallback();
+      await fulfillJson(route, 200, { ok: true });
       return;
     }
     const method = route.request().method();
     if (method === "POST") {
-      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: 1 }) });
+      await fulfillJson(route, 201, { id: 99, status: "open" });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        { id: 1, message: "Verifier ma note DS", status: "open", note: { module: { name: "Algorithmique" } }, student: { name: "Student User" } },
-      ]),
-    });
-  });
-
-  await page.route("**/api/claims/*/resolve", async (route) => {
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+    await fulfillJson(route, 200, [
+      {
+        id: 1,
+        message: "Verifier ma note DS",
+        status: "open",
+        note: { id: 20, module: { name: "Algorithmique" } },
+        student: { name: "Student User" },
+      },
+    ]);
   });
 
   await page.route("**/api/students*", async (route) => {
     if (route.request().method() === "POST") {
-      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: 300 }) });
+      await fulfillJson(route, 201, {
+        id: 300,
+        name: "New Student",
+        email: "new.student@test.com",
+        role: "student",
+        status: "active",
+      });
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([{ id: 3, name: "Student User", email: "student@test.com", department: "INFO" }]),
-    });
+    await fulfillJson(route, 200, [
+      { id: 3, name: "Student User", email: "student@test.com", department: "INFO", role: "student", status: "active" },
+    ]);
   });
 
   await page.route("**/api/professors*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([{ id: 2, name: "Prof User", email: "prof@test.com", department: "INFO", role: "professor" }]),
-    });
+    await fulfillJson(route, 200, [
+      { id: 2, name: "Prof User", email: "prof@test.com", department: "INFO", role: "professor", status: "active" },
+    ]);
   });
 
   await page.route("**/api/admins*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([{ id: 1, name: "Admin User", email: "admin@test.com", department: "ADMIN", role: "admin" }]),
-    });
+    await fulfillJson(route, 200, [
+      { id: 1, name: "Admin User", email: "admin@test.com", department: "ADMIN", role: "admin", status: "active" },
+    ]);
   });
 }
 
 export async function setAuthenticatedState(page, role = "admin") {
-  const user = users[role];
+  const u = users[role];
   await page.addInitScript((payload) => {
     localStorage.setItem("token", "fake-token");
     localStorage.setItem("user", JSON.stringify(payload));
-  }, user);
+  }, u);
 }

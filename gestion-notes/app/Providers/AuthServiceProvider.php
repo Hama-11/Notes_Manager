@@ -32,11 +32,17 @@ class AuthServiceProvider extends ServiceProvider
     public function boot()
     {
         $this->registerPolicies();
+        $isDirector = function (User $user): bool {
+            $role = strtolower(trim((string) $user->role));
+            return in_array($role, ['director', 'study_director', 'directeur', 'directeur_des_etudes'], true);
+        };
 
         Gate::define('manage-actors', fn (User $user) => $user->role === 'admin');
         Gate::define('manage-users', fn (User $user) => $user->role === 'admin');
-        Gate::define('manage-modules', fn (User $user) => in_array($user->role, ['admin', 'professor'], true));
-        Gate::define('manage-notes', fn (User $user) => in_array($user->role, ['admin', 'professor'], true));
-        Gate::define('view-averages', fn (User $user) => in_array($user->role, ['admin', 'professor'], true));
+        Gate::define('manage-system', fn (User $user) => $user->role === 'admin');
+        Gate::define('director-access', $isDirector);
+        Gate::define('supervise-grades', $isDirector);
+        Gate::define('manage-notes', fn (User $user) => in_array($user->role, ['professor', 'teacher'], true));
+        Gate::define('view-averages', fn (User $user) => in_array($user->role, ['professor', 'teacher'], true) || $isDirector($user));
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -91,7 +92,22 @@ class AuthController extends Controller
             ->first();
 
         if (!$user) {
+            if (Schema::hasTable('activity_logs')) {
+                ActivityLog::query()->create([
+                    'user_id' => null,
+                    'action' => 'login_failed',
+                    'ip' => $request->ip(),
+                    'meta' => [
+                        'identifier' => $validated['email'] ?? $validated['username'] ?? null,
+                    ],
+                ]);
+            }
+
             return response()->json(['message' => 'Invalid credentials'], 401);
+        }
+
+        if (Schema::hasColumn('users', 'status') && ($user->status ?? 'active') === 'inactive') {
+            return response()->json(['message' => 'Compte desactive. Contactez l administrateur.'], 403);
         }
 
         // Vérifie hash d'abord (best practice), puis fallback legacy en clair
@@ -104,10 +120,28 @@ class AuthController extends Controller
         }
 
         if (!$passwordValid) {
+            if (Schema::hasTable('activity_logs')) {
+                ActivityLog::query()->create([
+                    'user_id' => $user->id,
+                    'action' => 'login_failed',
+                    'ip' => $request->ip(),
+                    'meta' => [],
+                ]);
+            }
+
             return response()->json(['message' => 'Invalid credentials'], 401);
         }
 
         $token = $user->createToken('auth_token')->plainTextToken;
+
+        if (Schema::hasTable('activity_logs')) {
+            ActivityLog::query()->create([
+                'user_id' => $user->id,
+                'action' => 'login_success',
+                'ip' => $request->ip(),
+                'meta' => [],
+            ]);
+        }
 
         return response()->json([
             'user' => $user,

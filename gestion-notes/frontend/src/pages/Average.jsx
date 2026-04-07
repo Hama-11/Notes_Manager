@@ -109,10 +109,7 @@ function Average({ user }) {
 
       {/* Header */}
       <div style={{ marginBottom: "24px" }}>
-        <h1 style={{ fontSize: "24px", fontWeight: "700", color: "#1e293b", marginBottom: "8px" }}>
-          Calcul des Moyennes
-        </h1>
-        <p style={{ fontSize: "14px", color: "#64748b" }}>
+        <p style={{ fontSize: "14px", color: "#64748b", marginTop: 0, marginBottom: "8px" }}>
           Consultez les moyennes par module et la moyenne générale
         </p>
         <div style={{ marginTop: "8px" }}>

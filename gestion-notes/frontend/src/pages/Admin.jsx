@@ -1,4 +1,4 @@
-import { useEffect, useState, Component } from "react";
+import { useEffect, useState, useCallback, Component } from "react";
 import { Users, Shield, Trash2, UserPlus, Search } from "lucide-react";
 import api from "../services/api";
 import Card from "../components/Card";
@@ -50,28 +50,13 @@ class ErrorBoundary extends Component {
 }
 
 function Admin({ user, onLogout }) {
-  console.log("[Admin] Component rendering, user:", user);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
 
-  // Debug: show user info if available
-  if (!user) {
-    return (
-      <div style={{ padding: "32px", textAlign: "center" }}>
-        <h2>Admin Panel</h2>
-        <p style={{ color: "#64748b" }}>User not logged in</p>
-      </div>
-    );
-  }
-
-  useEffect(() => {
-    loadUsers();
-  }, []);
-
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -82,6 +67,46 @@ function Admin({ user, onLogout }) {
       setError(err.response?.data?.message || "Impossible de charger les utilisateurs.");
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setLoading(false);
+      setUsers([]);
+      setError(null);
+      return;
+    }
+    loadUsers();
+  }, [user, loadUsers]);
+
+  if (!user) {
+    return (
+      <div style={{ padding: "32px", textAlign: "center" }}>
+        <h2>Administration</h2>
+        <p style={{ color: "#64748b" }}>Session invalide : reconnectez-vous.</p>
+      </div>
+    );
+  }
+
+  const toggleStatus = async (row) => {
+    const next = (row.status || "active") === "active" ? "inactive" : "active";
+    try {
+      await api.put(`/users/${row.id}`, { status: next });
+      loadUsers();
+    } catch (err) {
+      alert(err?.response?.data?.message || "Erreur");
+    }
+  };
+
+  const resetPassword = async (row) => {
+    const pwd = window.prompt("Nouveau mot de passe (min. 8 caracteres) pour " + (row.name || row.email));
+    if (!pwd || pwd.length < 8) return;
+    try {
+      await api.put(`/users/${row.id}`, { password: pwd });
+      alert("Mot de passe mis a jour.");
+    } catch (err) {
+      alert(err?.response?.data?.message || "Erreur");
     }
   };
 
@@ -106,6 +131,8 @@ function Admin({ user, onLogout }) {
         return { variant: "primary", label: "Professeur" };
       case "student":
         return { variant: "success", label: "Étudiant" };
+      case "director":
+        return { variant: "primary", label: "Directeur des etudes" };
       default:
         return { variant: "default", label: role };
     }
@@ -162,14 +189,31 @@ function Admin({ user, onLogout }) {
       },
     },
     {
+      header: "Statut",
+      key: "status",
+      render: (row) => (
+        <Badge variant={(row.status || "active") === "active" ? "success" : "default"}>
+          {(row.status || "active") === "active" ? "Actif" : "Inactif"}
+        </Badge>
+      ),
+    },
+    {
       header: "Actions",
       key: "actions",
       render: (row) => (
-        <div style={{ display: "flex", gap: "8px" }}>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           {row?.id !== user?.id && (
-            <Button size="sm" variant="ghost" onClick={() => handleDelete(row?.id)}>
-              <Trash2 size={16} style={{ color: "#ef4444" }} />
-            </Button>
+            <>
+              <Button size="sm" variant="secondary" onClick={() => toggleStatus(row)}>
+                {(row.status || "active") === "active" ? "Desactiver" : "Activer"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => resetPassword(row)}>
+                MDP
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => handleDelete(row?.id)}>
+                <Trash2 size={16} style={{ color: "#ef4444" }} />
+              </Button>
+            </>
           )}
         </div>
       ),
@@ -210,6 +254,13 @@ function Admin({ user, onLogout }) {
       icon: Users,
       color: "#10b981",
       bgColor: "#ecfdf5",
+    },
+    {
+      label: "Directeurs",
+      value: userList.filter((u) => u?.role === "director").length,
+      icon: Shield,
+      color: "#4f46e5",
+      bgColor: "#eef2ff",
     },
   ];
 
@@ -310,11 +361,8 @@ function Admin({ user, onLogout }) {
         gap: "16px",
       }}>
         <div>
-          <h1 style={{ fontSize: "24px", fontWeight: "700", color: "#1e293b", marginBottom: "8px" }}>
-            Administration
-          </h1>
-          <p style={{ fontSize: "14px", color: "#64748b" }}>
-            Gérez les utilisateurs du système
+          <p style={{ fontSize: "14px", color: "#64748b", margin: 0, maxWidth: "520px" }}>
+            Comptes techniques : activation, mot de passe, roles (pas de contenu academique).
           </p>
         </div>
         <Button onClick={() => setShowAddModal(true)}>
@@ -367,6 +415,7 @@ function Admin({ user, onLogout }) {
           }}
         >
           <Input
+            data-testid="admin-users-search"
             placeholder="Rechercher un utilisateur..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -402,18 +451,30 @@ function AddUserForm({ onClose, onSuccess }) {
     email: "",
     password: "",
     role: "student",
+    semester: "S1",
   });
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState("");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFormError("");
     setLoading(true);
     try {
-      await api.post("/users", formData);
+      const payload = { ...formData };
+      if (payload.role !== "student") {
+        delete payload.semester;
+      }
+      await api.post("/users", payload);
       onSuccess();
     } catch (err) {
       console.error("Error creating user:", err);
-      alert("Erreur lors de la création de l'utilisateur");
+      const data = err.response?.data;
+      const msg =
+        (typeof data?.message === "string" && data.message) ||
+        (data?.errors && Object.values(data.errors).flat().join(" ")) ||
+        "Erreur lors de la création de l'utilisateur.";
+      setFormError(msg);
     } finally {
       setLoading(false);
     }
@@ -480,7 +541,7 @@ function AddUserForm({ onClose, onSuccess }) {
 
   return (
     <div style={overlayStyles} onClick={onClose}>
-      <div style={modalStyles} onClick={(e) => e.stopPropagation()}>
+      <div style={modalStyles} onClick={(e) => e.stopPropagation()} data-testid="admin-add-user-modal">
         <div style={headerStyles}>
           <h2 style={titleStyles}>Ajouter un Utilisateur</h2>
           <button style={closeButtonStyles} onClick={onClose}>
@@ -492,7 +553,13 @@ function AddUserForm({ onClose, onSuccess }) {
         </div>
 
         <form onSubmit={handleSubmit} style={formStyles}>
+          {formError ? (
+            <div style={{ padding: "12px", backgroundColor: "#fef2f2", color: "#b91c1c", borderRadius: "10px", fontSize: "14px" }}>
+              {formError}
+            </div>
+          ) : null}
           <Input
+            data-testid="admin-add-user-name"
             label="Nom complet"
             placeholder="Ex: Jean Dupont"
             value={formData.name}
@@ -500,6 +567,7 @@ function AddUserForm({ onClose, onSuccess }) {
             required
           />
           <Input
+            data-testid="admin-add-user-email"
             label="Email"
             type="email"
             placeholder="Ex: jean@university.tn"
@@ -508,9 +576,10 @@ function AddUserForm({ onClose, onSuccess }) {
             required
           />
           <Input
+            data-testid="admin-add-user-password"
             label="Mot de passe"
             type="password"
-            placeholder="••••••••"
+            placeholder="Mot de passe (min. 8 caracteres)"
             value={formData.password}
             onChange={(e) => setFormData({ ...formData, password: e.target.value })}
             required
@@ -520,6 +589,7 @@ function AddUserForm({ onClose, onSuccess }) {
               Rôle <span style={{ color: "#dc2626" }}>*</span>
             </label>
             <select
+              data-testid="admin-add-user-role"
               value={formData.role}
               onChange={(e) => setFormData({ ...formData, role: e.target.value })}
               style={{
@@ -538,9 +608,37 @@ function AddUserForm({ onClose, onSuccess }) {
             >
               <option value="student">Étudiant</option>
               <option value="professor">Professeur</option>
+              <option value="director">Directeur des etudes</option>
               <option value="admin">Administrateur</option>
             </select>
           </div>
+
+          {formData.role === "student" && (
+            <div>
+              <label style={{ fontSize: "14px", fontWeight: "500", color: "#374151", display: "block", marginBottom: "6px" }}>
+                Semestre
+              </label>
+              <select
+                value={formData.semester}
+                onChange={(e) => setFormData({ ...formData, semester: e.target.value })}
+                style={{
+                  width: "100%",
+                  padding: "12px 14px",
+                  fontSize: "14px",
+                  fontFamily: "inherit",
+                  borderRadius: "10px",
+                  border: "1.5px solid #e5e7eb",
+                  backgroundColor: "#ffffff",
+                  color: "#1f2937",
+                  outline: "none",
+                  cursor: "pointer",
+                }}
+              >
+                <option value="S1">Semestre 1</option>
+                <option value="S2">Semestre 2</option>
+              </select>
+            </div>
+          )}
 
           <div style={footerStyles}>
             <Button variant="secondary" type="button" onClick={onClose}>

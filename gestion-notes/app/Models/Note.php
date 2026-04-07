@@ -20,6 +20,14 @@ class Note extends Model
         'status',
         'validated_at',
         'published_at',
+        'locked_at',
+        'director_feedback',
+    ];
+
+    protected $casts = [
+        'validated_at' => 'datetime',
+        'published_at' => 'datetime',
+        'locked_at' => 'datetime',
     ];
 
     public function student()

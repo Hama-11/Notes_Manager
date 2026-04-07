@@ -68,8 +68,8 @@ class NoteClaimController extends Controller
 
     public function resolve(Request $request, int $id)
     {
-        if ($request->user()->role !== 'admin') {
-            return response()->json(['message' => 'Non autorise.'], 403);
+        if ($request->user()->role !== 'director') {
+            return response()->json(['message' => 'Traitement reserve au directeur des etudes.'], 403);
         }
 
         $data = $request->validate([

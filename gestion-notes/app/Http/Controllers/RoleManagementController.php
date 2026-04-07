@@ -30,8 +30,12 @@ abstract class RoleManagementController extends Controller
     {
         $data = $request->validated();
         $data['role'] = $this->role;
-        if ($this->role === 'student' && empty($data['semester'])) {
-            $data['semester'] = 'S1';
+        if ($this->role === 'student') {
+            if (empty($data['semester'])) {
+                $data['semester'] = 'S1';
+            }
+        } else {
+            $data['semester'] = null;
         }
 
         $user = User::create($data);

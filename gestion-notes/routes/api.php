@@ -15,8 +15,16 @@ use App\Http\Controllers\NoteClaimController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\StudyDirectorController;
+use App\Http\Controllers\AcademicExceptionController;
+use App\Http\Controllers\AnnouncementController;
+use App\Http\Controllers\DirectorController;
+use App\Http\Controllers\AdminSystemController;
+use App\Http\Controllers\AdminActivityLogController;
+use App\Http\Controllers\PlatformInfoController;
 
 
+Route::get('/platform-info', [PlatformInfoController::class, 'show']);
 Route::post('/login',[AuthController::class, 'login']);
 Route::post('/register',[AuthController::class, 'register']);
 
@@ -34,18 +42,49 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::apiResource('students', StudentController::class);
         Route::apiResource('professors', ProfessorController::class);
         Route::apiResource('admins', AdminController::class);
+        Route::apiResource('directors', DirectorController::class);
+    });
+
+    Route::middleware('can:manage-system')->group(function () {
+        Route::get('/admin/settings', [AdminSystemController::class, 'showSettings']);
+        Route::put('/admin/settings', [AdminSystemController::class, 'updateSettings']);
+        Route::get('/admin/activity-logs', [AdminActivityLogController::class, 'index']);
+        Route::get('/admin/roles-matrix', [AdminSystemController::class, 'rolesMatrix']);
+        Route::get('/admin/maintenance-hint', [AdminSystemController::class, 'maintenanceHint']);
+    });
+
+    Route::get('/announcements/feed', [AnnouncementController::class, 'feed']);
+
+    Route::middleware('can:director-access')->group(function () {
+        Route::get('/study-director/overview', [StudyDirectorController::class, 'overview']);
+        Route::post('/study-director/validate-semester', [StudyDirectorController::class, 'validateSemester']);
+        Route::get('/study-director/reports', [StudyDirectorController::class, 'reports']);
+        Route::get('/study-director/reports/export.csv', [StudyDirectorController::class, 'exportReportsCsv']);
+        Route::get('/study-director/students', [StudyDirectorController::class, 'studentsIndex']);
+        Route::get('/study-director/students/{id}/dossier', [StudyDirectorController::class, 'dossier']);
+        Route::post('/study-director/students/assign-class', [StudyDirectorController::class, 'bulkAssignClass']);
+        Route::get('/study-director/professors', [StudyDirectorController::class, 'professorsList']);
+        Route::apiResource('academic-exceptions', AcademicExceptionController::class)->except(['show']);
+        Route::get('/announcements', [AnnouncementController::class, 'index']);
+        Route::post('/announcements', [AnnouncementController::class, 'store']);
+        Route::put('/announcements/{id}', [AnnouncementController::class, 'update']);
+        Route::delete('/announcements/{id}', [AnnouncementController::class, 'destroy']);
     });
     
     Route::get('/modules', [ModuleController::class, 'index']);
-    Route::post('/modules', [ModuleController::class, 'store'])->middleware('can:manage-modules');
-    Route::delete('/modules/{id}', [ModuleController::class, 'destroy'])->middleware('can:manage-modules');
+    Route::post('/modules', [ModuleController::class, 'store']);
+    Route::put('/modules/{id}', [ModuleController::class, 'update']);
+    Route::delete('/modules/{id}', [ModuleController::class, 'destroy']);
     
     Route::get('/notes', [NoteController::class, 'index']);
     Route::get('/notes/students', [NoteController::class, 'students'])->middleware('can:manage-notes');
     Route::post('/notes', [NoteController::class, 'store'])->middleware('can:manage-notes');
-    Route::delete('/notes/{id}', [NoteController::class, 'destroy'])->middleware('can:manage-notes');
-    Route::post('/notes/{id}/validate', [NoteController::class, 'validateNote']);
-    Route::post('/notes/{id}/publish', [NoteController::class, 'publish']);
+    Route::delete('/notes/{id}', [NoteController::class, 'destroy']);
+    Route::middleware('can:supervise-grades')->group(function () {
+        Route::post('/notes/{id}/validate', [NoteController::class, 'validateNote']);
+        Route::post('/notes/{id}/publish', [NoteController::class, 'publish']);
+        Route::post('/notes/{id}/reject', [NoteController::class, 'rejectNote']);
+    });
 
     Route::get('/claims', [NoteClaimController::class, 'index']);
     Route::post('/claims', [NoteClaimController::class, 'store']);
