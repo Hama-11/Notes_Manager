@@ -30,6 +30,10 @@ function Layout({ children, user, onLogout, title }) {
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [notifFilter, setNotifFilter] = useState("all");
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [hasNewNotification, setHasNewNotification] = useState(false);
+  const [lastNotificationSignature, setLastNotificationSignature] = useState("");
   const [form, setForm] = useState({
     name: user?.name || "",
     email: user?.email || "",
@@ -57,10 +61,19 @@ function Layout({ children, user, onLogout, title }) {
   const loadNotifications = async () => {
     try {
       const res = await api.get("/notifications");
-      setNotifications(Array.isArray(res.data) ? res.data : []);
+      const payload = res.data || {};
+      const list = Array.isArray(payload.items) ? payload.items : (Array.isArray(res.data) ? res.data : []);
+      const signature = list.map((n) => `${n.id}:${n.text}`).join("|");
+      if (lastNotificationSignature && signature && signature !== lastNotificationSignature && !notificationsOpen) {
+        setHasNewNotification(true);
+      }
+      setLastNotificationSignature(signature);
+      setNotifications(list);
+      setUnreadCount(typeof payload.unread_count === "number" ? payload.unread_count : list.filter((n) => !n.is_read).length);
     } catch (err) {
       console.error("Error loading notifications:", err);
       setNotifications([]);
+      setUnreadCount(0);
     }
   };
 
@@ -69,8 +82,31 @@ function Layout({ children, user, onLogout, title }) {
     setNotificationsOpen(next);
     if (next) {
       await loadNotifications();
+      setHasNewNotification(false);
     }
   };
+
+  const markOneRead = async (key) => {
+    try {
+      await api.post("/notifications/read", { keys: [key] });
+      setNotifications((prev) => prev.map((n) => (n.key === key ? { ...n, is_read: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+    } catch {}
+  };
+
+  const markAllRead = async () => {
+    try {
+      await api.post("/notifications/read-all");
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setUnreadCount(0);
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadNotifications();
+    const id = setInterval(loadNotifications, 25000);
+    return () => clearInterval(id);
+  }, []);
 
   const saveProfile = async (e) => {
     e.preventDefault();
@@ -103,7 +139,6 @@ function Layout({ children, user, onLogout, title }) {
   const getNavItems = () => {
     const items = [
       { to: "/", icon: LayoutDashboard, label: "Tableau de bord" },
-      { to: "/profile", icon: User, label: "Mon Profil" },
     ];
 
     if (user?.role === "student") {
@@ -188,6 +223,16 @@ function Layout({ children, user, onLogout, title }) {
     }
   };
 
+  const isEmpty = (v) => v === undefined || v === null || String(v).trim() === "";
+  const requiredCommon = ["phone", "department", "address"];
+  const roleRequired =
+    user?.role === "student"
+      ? ["student_id", "level", "field_of_study", "group_class"]
+      : (user?.role === "professor" || user?.role === "teacher")
+      ? ["employee_id", "specialization", "grade"]
+      : [];
+  const hasIncompleteProfile = [...requiredCommon, ...roleRequired].some((k) => isEmpty(user?.[k]));
+
   const containerStyles = {
     display: "flex",
     minHeight: "100vh",
@@ -271,6 +316,7 @@ function Layout({ children, user, onLogout, title }) {
     borderTop: "1px solid #e5e7eb",
     padding: "16px",
   };
+
 
   const userInfoStyles = {
     display: "flex",
@@ -533,6 +579,13 @@ function Layout({ children, user, onLogout, title }) {
 
       {/* Main Content */}
       <main style={mainStyles}>
+        <style>{`
+          @keyframes notifPulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
+            70% { transform: scale(1.06); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+          }
+        `}</style>
         <header style={headerStyles}>
           <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
             <button
@@ -559,25 +612,84 @@ function Layout({ children, user, onLogout, title }) {
             </h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <button
+              onClick={() => navigate("/profile")}
+              style={{
+                ...toggleButtonStyles,
+                width: "40px",
+                height: "40px",
+                position: "relative",
+                animation: hasIncompleteProfile ? "notifPulse 2s infinite" : "none",
+              }}
+              title={hasIncompleteProfile ? "Mon Profil (incomplet)" : "Mon Profil"}
+            >
+              <User size={18} />
+              {hasIncompleteProfile && (
+                <span
+                  style={{
+                    position: "absolute",
+                    right: "6px",
+                    top: "6px",
+                    width: "8px",
+                    height: "8px",
+                    borderRadius: "999px",
+                    backgroundColor: "#f59e0b",
+                  }}
+                />
+              )}
+            </button>
             <div style={{ position: "relative" }}>
               <button
                 onClick={toggleNotifications}
-                style={{ ...toggleButtonStyles, width: "40px", height: "40px" }}
+                style={{
+                  ...toggleButtonStyles,
+                  width: "40px",
+                  height: "40px",
+                  position: "relative",
+                  animation: hasNewNotification ? "notifPulse 1.6s infinite" : "none",
+                }}
                 title="Notifications"
               >
                 <Bell size={18} />
+                {(hasNewNotification || unreadCount > 0) && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      right: "6px",
+                      top: "6px",
+                      width: "8px",
+                      height: "8px",
+                      borderRadius: "999px",
+                      backgroundColor: unreadCount > 0 ? "#ef4444" : "#f59e0b",
+                    }}
+                  />
+                )}
               </button>
               {notificationsOpen && (
                 <div style={{ position: "absolute", right: 0, top: "48px", width: "340px", maxHeight: "360px", overflowY: "auto", background: "#fff", border: "1px solid #e5e7eb", borderRadius: "10px", boxShadow: "0 10px 25px rgba(0,0,0,0.08)", padding: "10px", zIndex: 200 }}>
-                  <div style={{ fontWeight: 600, marginBottom: "8px" }}>Notifications</div>
-                  {notifications.length === 0 ? (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                    <div style={{ fontWeight: 600 }}>Notifications ({unreadCount} non lue(s))</div>
+                    <button type="button" onClick={markAllRead} style={{ border: "none", background: "transparent", color: "#4f46e5", cursor: "pointer", fontSize: "12px" }}>
+                      Tout marquer lu
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
+                    <button type="button" onClick={() => setNotifFilter("all")} style={{ border: "1px solid #e5e7eb", borderRadius: "8px", padding: "4px 8px", background: notifFilter === "all" ? "#eef2ff" : "#fff", cursor: "pointer", fontSize: "12px" }}>Toutes</button>
+                    <button type="button" onClick={() => setNotifFilter("unread")} style={{ border: "1px solid #e5e7eb", borderRadius: "8px", padding: "4px 8px", background: notifFilter === "unread" ? "#eef2ff" : "#fff", cursor: "pointer", fontSize: "12px" }}>Non lues</button>
+                  </div>
+                  {(notifFilter === "unread" ? notifications.filter((n) => !n.is_read) : notifications).length === 0 ? (
                     <div style={{ color: "#94a3b8", fontSize: "13px" }}>Aucune notification</div>
-                  ) : notifications.map((n) => (
-                    <div key={n.id} style={{ padding: "8px", borderBottom: "1px solid #f1f5f9" }}>
-                      <div style={{ fontSize: "13px", color: "#1e293b" }}>{n.text}</div>
+                  ) : (notifFilter === "unread" ? notifications.filter((n) => !n.is_read) : notifications).map((n) => (
+                    <div key={n.key || n.id} style={{ padding: "8px", borderBottom: "1px solid #f1f5f9", backgroundColor: n.is_read ? "#fff" : "#f8fafc" }}>
+                      <div style={{ fontSize: "13px", color: "#1e293b", fontWeight: n.is_read ? 400 : 600 }}>{n.text}</div>
                       {n.time ? (
                         <div style={{ fontSize: "11px", color: "#94a3b8" }}>{n.time}</div>
                       ) : null}
+                      {!n.is_read && (
+                        <button type="button" onClick={() => markOneRead(n.key)} style={{ marginTop: "4px", border: "none", background: "transparent", color: "#4f46e5", cursor: "pointer", fontSize: "11px", padding: 0 }}>
+                          Marquer comme lu
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

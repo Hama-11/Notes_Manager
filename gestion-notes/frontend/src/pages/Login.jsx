@@ -47,6 +47,10 @@ function Login() {
       // Force a page reload to update the app state
       window.location.reload();
     } catch (err) {
+      if (err?.response?.status === 403 && err?.response?.data?.requires_otp_verification) {
+        navigate(`/verify-email-otp?email=${encodeURIComponent(err?.response?.data?.email || formData.email)}`);
+        return;
+      }
       setError(err.response?.data?.message || "Échec de connexion. Veuillez vérifier vos identifiants.");
     } finally {
       setIsLoading(false);
@@ -206,6 +210,11 @@ function Login() {
         </form>
 
         <div style={footerStyles}>
+          <div style={{ marginBottom: "8px" }}>
+            <Link to="/forgot-password" style={linkStyles}>
+              Mot de passe oublie ?
+            </Link>
+          </div>
           Pas encore de compte ?{" "}
           <Link to="/register" style={linkStyles}>
             Créer un compte

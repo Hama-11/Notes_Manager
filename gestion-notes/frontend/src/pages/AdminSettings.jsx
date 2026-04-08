@@ -34,6 +34,7 @@ function AdminSettings() {
         active_semesters: Array.isArray(data.active_semesters) ? data.active_semesters : ["S1", "S2"],
         student_results_visible: Boolean(data.student_results_visible),
         lock_grades_on_publish: Boolean(data.lock_grades_on_publish),
+        locked_semesters: Array.isArray(data.locked_semesters) ? data.locked_semesters : [],
       };
       const res = await api.put("/admin/settings", payload);
       setData(res.data || {});
@@ -48,6 +49,15 @@ function AdminSettings() {
   if (loading) return <p style={{ color: "#64748b" }}>Chargement...</p>;
 
   const sem = Array.isArray(data.active_semesters) ? data.active_semesters.join(", ") : "S1, S2";
+  const locked = Array.isArray(data.locked_semesters) ? data.locked_semesters : [];
+  const toggleLocked = (s) => {
+    setData((d) => {
+      const current = Array.isArray(d.locked_semesters) ? d.locked_semesters : [];
+      return current.includes(s)
+        ? { ...d, locked_semesters: current.filter((x) => x !== s) }
+        : { ...d, locked_semesters: [...current, s] };
+    });
+  };
 
   return (
     <div>
@@ -95,6 +105,20 @@ function AdminSettings() {
             />
             Verrouiller les notes apres publication
           </label>
+          <div style={{ display: "grid", gap: "8px" }}>
+            <div style={{ fontSize: "14px", fontWeight: 600, color: "#334155" }}>Verrouillage fin de semestre</div>
+            <div style={{ fontSize: "13px", color: "#64748b" }}>
+              Les semestres verrouilles bloquent la saisie/import/modification/validation/publication des notes et le traitement des reclamations associees.
+            </div>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              {["S1", "S2", "S3", "S4", "S5", "S6"].map((s) => (
+                <label key={s} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px" }}>
+                  <input type="checkbox" checked={locked.includes(s)} onChange={() => toggleLocked(s)} />
+                  {s}
+                </label>
+              ))}
+            </div>
+          </div>
           <Button type="submit" isLoading={saving}>
             Enregistrer
           </Button>

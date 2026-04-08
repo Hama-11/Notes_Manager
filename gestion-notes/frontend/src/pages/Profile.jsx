@@ -20,6 +20,20 @@ function Profile({ user }) {
   const [preview, setPreview] = useState("");
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
+  const requiredFields = useMemo(() => {
+    const common = ["name", "email", "phone", "department", "address"];
+    if (user?.role === "student") return [...common, "student_id", "level", "field_of_study", "group_class"];
+    if (user?.role === "professor" || user?.role === "teacher") return [...common, "employee_id", "specialization", "grade"];
+    return common;
+  }, [user?.role]);
+
+  const missingFields = useMemo(() => {
+    return requiredFields.filter((k) => !String((user?.[k] ?? form?.[k] ?? "")).trim());
+  }, [requiredFields, user, form]);
+  const completion = useMemo(() => {
+    if (requiredFields.length === 0) return 100;
+    return Math.round(((requiredFields.length - missingFields.length) / requiredFields.length) * 100);
+  }, [requiredFields.length, missingFields.length]);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -82,6 +96,24 @@ function Profile({ user }) {
   return (
     <div>
       <p style={{ color: "#64748b", marginTop: 0 }}>Mettez a jour vos informations personnelles et votre photo.</p>
+      <Card>
+        <div style={{ display: "grid", gap: "8px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <strong>Progression du profil</strong>
+            <span style={{ color: completion >= 80 ? "#16a34a" : "#b45309", fontWeight: 600 }}>{completion}% complete</span>
+          </div>
+          <div style={{ height: "10px", borderRadius: "999px", background: "#e2e8f0", overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${completion}%`, background: completion >= 80 ? "#10b981" : "#f59e0b" }} />
+          </div>
+          {missingFields.length > 0 ? (
+            <div style={{ fontSize: "13px", color: "#64748b" }}>
+              Actions recommandees: completer {missingFields.slice(0, 5).join(", ")}{missingFields.length > 5 ? "..." : ""}
+            </div>
+          ) : (
+            <div style={{ fontSize: "13px", color: "#16a34a" }}>Profil complet. Excellent.</div>
+          )}
+        </div>
+      </Card>
 
       <Card>
         <form onSubmit={handleSave} style={{ display: "grid", gap: "14px", maxWidth: "760px" }}>

@@ -70,10 +70,36 @@ export async function mockCoreApi(page, role = "admin") {
     active_semesters: ["S1", "S2"],
     student_results_visible: true,
     lock_grades_on_publish: false,
+    locked_semesters: [],
   };
 
   await page.route("**/api/login", async (route) => {
     await fulfillJson(route, 200, { token: "fake-token", user });
+  });
+
+  await page.route("**/api/register", async (route) => {
+    // Inscription publique -> renvoie OTP requis
+    await fulfillJson(route, 201, {
+      message: "Inscription reussie. Verifiez votre email avec le code OTP.",
+      email: "new.user@test.com",
+      requires_otp_verification: true,
+    });
+  });
+
+  await page.route("**/api/verify-email-otp", async (route) => {
+    await fulfillJson(route, 200, { message: "Email verifie avec succes.", token: "fake-token", user: users.student });
+  });
+
+  await page.route("**/api/resend-email-otp", async (route) => {
+    await fulfillJson(route, 200, { message: "Nouveau code OTP envoye." });
+  });
+
+  await page.route("**/api/forgot-password", async (route) => {
+    await fulfillJson(route, 200, { message: "Lien de reinitialisation envoye." });
+  });
+
+  await page.route("**/api/reset-password", async (route) => {
+    await fulfillJson(route, 200, { message: "Mot de passe reinitialise." });
   });
 
   await page.route("**/api/platform-info", async (route) => {
@@ -85,7 +111,21 @@ export async function mockCoreApi(page, role = "admin") {
   });
 
   await page.route("**/api/notifications", async (route) => {
-    await fulfillJson(route, 200, []);
+    await fulfillJson(route, 200, {
+      items: [
+        { id: "n1", key: "n1", text: "Nouvelle annonce publiée", time: "il y a 1 min", is_read: false },
+        { id: "n2", key: "n2", text: "Note validée", time: "il y a 10 min", is_read: true },
+      ],
+      unread_count: 1,
+    });
+  });
+
+  await page.route("**/api/notifications/read", async (route) => {
+    await fulfillJson(route, 200, { message: "Notifications marquees comme lues." });
+  });
+
+  await page.route("**/api/notifications/read-all", async (route) => {
+    await fulfillJson(route, 200, { message: "Toutes les notifications ont ete marquees comme lues." });
   });
 
   await page.route("**/api/profile", async (route) => {
@@ -269,6 +309,15 @@ export async function mockCoreApi(page, role = "admin") {
     });
   });
 
+  await page.route("**/api/admin/search**", async (route) => {
+    await fulfillJson(route, 200, {
+      users: [{ id: 3, name: "Student User", email: "student@test.com", role: "student" }],
+      modules: [{ id: 10, name: "Algorithmique", code: "ALG", semester: "S1" }],
+      notes: [],
+      claims: [],
+    });
+  });
+
   await page.route((url) => /\/study-director\/students\/\d+\/dossier$/.test(pathnameOf(url)), async (route) => {
     await fulfillJson(route, 200, {
       student: { id: 3, name: "Student User", email: "student@test.com" },
@@ -346,8 +395,16 @@ export async function mockCoreApi(page, role = "admin") {
 
   await page.route("**/api/announcements**", async (route) => {
     const method = route.request().method();
+    if (route.request().url().includes("/templates")) {
+      await fulfillJson(route, 200, {
+        templates: [
+          { key: "publication_resultats", label: "Publication résultats", title: "Publication des résultats", body: "Les résultats viennent d’être publiés." },
+        ],
+      });
+      return;
+    }
     if (method === "POST") {
-      await fulfillJson(route, 201, { id: 1, title: "Annonce test" });
+      await fulfillJson(route, 201, { id: 1, title: "Annonce test", publish_at: null, channels: ["in_app"] });
       return;
     }
     await fulfillJson(route, 200, []);
@@ -377,6 +434,14 @@ export async function mockCoreApi(page, role = "admin") {
 
   await page.route("**/api/notes*", async (route) => {
     const method = route.request().method();
+    if (route.request().url().includes("/import-csv")) {
+      await fulfillJson(route, 200, { message: "Import termine.", created: 2, updated: 0, errors: [] });
+      return;
+    }
+    if (route.request().url().match(/\/notes\/\d+\/history$/)) {
+      await fulfillJson(route, 200, { note: { id: 20 }, items: [{ id: 1, action: "validated", comment: null }] });
+      return;
+    }
     if (method === "POST") {
       await fulfillJson(route, 201, { id: 20, note: 14, student_id: 3, module_id: 10, status: "saisi" });
       return;
@@ -404,6 +469,10 @@ export async function mockCoreApi(page, role = "admin") {
   });
 
   await page.route("**/api/claims*", async (route) => {
+    if (route.request().url().match(/\/claims\/\d+\/history$/)) {
+      await fulfillJson(route, 200, { claim: { id: 1 }, items: [{ id: 1, action: "claim_resolved", comment: "OK" }] });
+      return;
+    }
     if (route.request().url().includes("/resolve")) {
       await fulfillJson(route, 200, { ok: true });
       return;

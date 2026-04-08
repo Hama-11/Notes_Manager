@@ -1,6 +1,7 @@
 <?php
 
 namespace App\Models;
+use App\Notifications\ResetPasswordFrontendNotification;
 use Laravel\Sanctum\HasApiTokens;
 
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -77,5 +78,16 @@ class User extends Authenticatable
         $this->attributes['password'] = Hash::needsRehash($value)
             ? Hash::make($value)
             : $value;
+    }
+
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new ResetPasswordFrontendNotification($token));
+    }
+
+    public function isDirector(): bool
+    {
+        $role = strtolower(trim((string) $this->role));
+        return in_array($role, ['director', 'study_director', 'directeur', 'directeur_des_etudes'], true);
     }
 }

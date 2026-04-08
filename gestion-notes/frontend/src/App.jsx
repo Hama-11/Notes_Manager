@@ -2,6 +2,9 @@ import { useMemo, useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import VerifyEmailOtp from "./pages/VerifyEmailOtp";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 import Dashboard from "./pages/Dashboard";
 import Modules from "./pages/Modules";
 import Average from "./pages/Average";
@@ -46,6 +49,7 @@ function Notes({ user, onRefresh }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState(user?.role === "director" ? "saisi" : "all");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
 
   useEffect(() => {
     loadNotes();
@@ -328,10 +332,17 @@ function Notes({ user, onRefresh }) {
           <p style={subtitleStyles}>Gérez les notes des étudiants</p>
         </div>
         {(user?.role === "admin" || user?.role === "professor" || user?.role === "teacher") && (
-          <Button onClick={() => setShowAddModal(true)}>
-            <Plus size={18} />
-            Ajouter une note
-          </Button>
+          <div style={{ display: "flex", gap: "8px" }}>
+            {(user?.role === "professor" || user?.role === "teacher" || user?.role === "admin") && (
+              <Button variant="secondary" onClick={() => setShowImportModal(true)}>
+                Import CSV
+              </Button>
+            )}
+            <Button onClick={() => setShowAddModal(true)}>
+              <Plus size={18} />
+              Ajouter une note
+            </Button>
+          </div>
         )}
       </div>
 
@@ -435,6 +446,55 @@ function Notes({ user, onRefresh }) {
           }}
         />
       )}
+      {showImportModal && (
+        <ImportNotesCsvModal
+          onClose={() => setShowImportModal(false)}
+          onSuccess={() => {
+            setShowImportModal(false);
+            loadNotes();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ImportNotesCsvModal({ onClose, onSuccess }) {
+  const [file, setFile] = useState(null);
+  const [moduleId, setModuleId] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!file) return;
+    setLoading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (moduleId) fd.append("module_id", moduleId);
+      const res = await api.post("/notes/import-csv", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      const r = res.data || {};
+      alert(`Import termine. Crees: ${r.created || 0}, MAJ: ${r.updated || 0}, erreurs: ${(r.errors || []).length}`);
+      onSuccess();
+    } catch (err) {
+      alert(err?.response?.data?.message || "Echec import CSV");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1200 }} onClick={onClose}>
+      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} style={{ background: "#fff", padding: "24px", borderRadius: "12px", width: "100%", maxWidth: "520px", display: "grid", gap: "12px" }}>
+        <h3 style={{ margin: 0 }}>Import notes CSV</h3>
+        <p style={{ margin: 0, color: "#64748b", fontSize: "13px" }}>Colonnes: student_id,module_id,cc,tp,ds,retake_ds.</p>
+        <Input label="Module ID (optionnel)" value={moduleId} onChange={(e) => setModuleId(e.target.value)} />
+        <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] || null)} required />
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+          <Button type="button" variant="secondary" onClick={onClose}>Annuler</Button>
+          <Button type="submit" isLoading={loading}>Importer</Button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -825,6 +885,18 @@ function App() {
               <Register />
             )
           }
+        />
+        <Route
+          path="/verify-email-otp"
+          element={user ? <Navigate to="/" replace /> : <VerifyEmailOtp />}
+        />
+        <Route
+          path="/forgot-password"
+          element={user ? <Navigate to="/" replace /> : <ForgotPassword />}
+        />
+        <Route
+          path="/reset-password"
+          element={user ? <Navigate to="/" replace /> : <ResetPassword />}
         />
         <Route
           path="/"

@@ -7,11 +7,17 @@ use App\Models\Announcement;
 use App\Models\Module;
 use App\Models\Note;
 use App\Models\NoteClaim;
+use App\Models\UserNotificationRead;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 
 class NotificationController extends Controller
 {
+    private function normalizeKey(string $id): string
+    {
+        return substr(preg_replace('/[^a-zA-Z0-9_\-:.]/', '_', $id) ?: 'n', 0, 120);
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -168,6 +174,63 @@ class NotificationController extends Controller
             }
         }
 
-        return collect($items)->take(12)->values();
+        $items = collect($items)->take(12)->values()->map(function ($n) {
+            $n['key'] = $this->normalizeKey((string) ($n['id'] ?? uniqid('n_', true)));
+            return $n;
+        })->values();
+
+        $reads = UserNotificationRead::query()
+            ->where('user_id', $user->id)
+            ->whereIn('notification_key', $items->pluck('key')->all())
+            ->whereNotNull('read_at')
+            ->pluck('notification_key')
+            ->all();
+        $readMap = array_fill_keys($reads, true);
+
+        $items = $items->map(function ($n) use ($readMap) {
+            $n['is_read'] = isset($readMap[$n['key']]);
+            return $n;
+        })->values();
+
+        return response()->json([
+            'items' => $items,
+            'unread_count' => $items->where('is_read', false)->count(),
+        ]);
+    }
+
+    public function markRead(Request $request)
+    {
+        $data = $request->validate([
+            'keys' => ['required', 'array', 'min:1'],
+            'keys.*' => ['required', 'string', 'max:120'],
+        ]);
+
+        $userId = $request->user()->id;
+        foreach ($data['keys'] as $key) {
+            UserNotificationRead::query()->updateOrCreate(
+                ['user_id' => $userId, 'notification_key' => $this->normalizeKey($key)],
+                ['read_at' => now()]
+            );
+        }
+
+        return response()->json(['message' => 'Notifications marquees comme lues.']);
+    }
+
+    public function markAllRead(Request $request)
+    {
+        $payload = $this->index($request)->getData(true);
+        $keys = array_values(array_map(fn ($x) => (string) ($x['key'] ?? ''), $payload['items'] ?? []));
+        if (count($keys) === 0) {
+            return response()->json(['message' => 'Aucune notification a marquer.']);
+        }
+
+        foreach ($keys as $key) {
+            UserNotificationRead::query()->updateOrCreate(
+                ['user_id' => $request->user()->id, 'notification_key' => $this->normalizeKey($key)],
+                ['read_at' => now()]
+            );
+        }
+
+        return response()->json(['message' => 'Toutes les notifications ont ete marquees comme lues.']);
     }
 }

@@ -27,6 +27,10 @@ use App\Http\Controllers\PlatformInfoController;
 Route::get('/platform-info', [PlatformInfoController::class, 'show']);
 Route::post('/login',[AuthController::class, 'login']);
 Route::post('/register',[AuthController::class, 'register']);
+Route::post('/verify-email-otp', [AuthController::class, 'verifyEmailOtp']);
+Route::post('/resend-email-otp', [AuthController::class, 'resendEmailOtp']);
+Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
+Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 
 // User routes - protected by auth middleware
 Route::middleware('auth:sanctum')->group(function () {
@@ -51,9 +55,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/admin/activity-logs', [AdminActivityLogController::class, 'index']);
         Route::get('/admin/roles-matrix', [AdminSystemController::class, 'rolesMatrix']);
         Route::get('/admin/maintenance-hint', [AdminSystemController::class, 'maintenanceHint']);
+        Route::get('/admin/search', [AdminSystemController::class, 'globalSearch']);
     });
 
     Route::get('/announcements/feed', [AnnouncementController::class, 'feed']);
+    Route::get('/announcements/templates', [AnnouncementController::class, 'templatesIndex']);
 
     Route::middleware('can:director-access')->group(function () {
         Route::get('/study-director/overview', [StudyDirectorController::class, 'overview']);
@@ -79,7 +85,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/notes', [NoteController::class, 'index']);
     Route::get('/notes/students', [NoteController::class, 'students'])->middleware('can:manage-notes');
     Route::post('/notes', [NoteController::class, 'store'])->middleware('can:manage-notes');
+    Route::post('/notes/import-csv', [NoteController::class, 'importCsv'])->middleware('can:manage-notes');
     Route::delete('/notes/{id}', [NoteController::class, 'destroy']);
+    Route::get('/notes/{id}/history', [NoteController::class, 'history']);
     Route::middleware('can:supervise-grades')->group(function () {
         Route::post('/notes/{id}/validate', [NoteController::class, 'validateNote']);
         Route::post('/notes/{id}/publish', [NoteController::class, 'publish']);
@@ -89,11 +97,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/claims', [NoteClaimController::class, 'index']);
     Route::post('/claims', [NoteClaimController::class, 'store']);
     Route::post('/claims/{id}/resolve', [NoteClaimController::class, 'resolve']);
+    Route::get('/claims/{id}/history', [NoteClaimController::class, 'history']);
     Route::get('/results/students/{studentId}/semesters/{semester}', [AcademicResultController::class, 'studentSummary']);
     Route::get('/dashboard/stats', [DashboardController::class, 'stats']);
     Route::get('/profile', [ProfileController::class, 'show']);
     Route::post('/profile', [ProfileController::class, 'update']);
     Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::post('/notifications/read', [NotificationController::class, 'markRead']);
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     
     Route::post('/logout', [AuthController::class, 'logout']);
 });

@@ -55,6 +55,9 @@ function Admin({ user, onLogout }) {
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [globalResults, setGlobalResults] = useState(null);
+  const [globalLoading, setGlobalLoading] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -224,6 +227,22 @@ function Admin({ user, onLogout }) {
     u?.name?.toLowerCase().includes(search.toLowerCase()) ||
     u?.email?.toLowerCase().includes(search.toLowerCase())
   );
+
+  const runGlobalSearch = async () => {
+    if ((globalQuery || "").trim().length < 2) {
+      setGlobalResults(null);
+      return;
+    }
+    setGlobalLoading(true);
+    try {
+      const res = await api.get("/admin/search", { params: { q: globalQuery.trim() } });
+      setGlobalResults(res.data || null);
+    } catch {
+      setGlobalResults(null);
+    } finally {
+      setGlobalLoading(false);
+    }
+  };
 
   const userList = users || [];
   const stats = [
@@ -408,6 +427,26 @@ function Admin({ user, onLogout }) {
 
       {/* Search & Table */}
       <Card>
+        <div style={{ marginBottom: "20px" }}>
+          <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ minWidth: "320px", flex: 1 }}>
+              <Input
+                placeholder="Recherche globale (etudiant, module, note, reclamation)"
+                value={globalQuery}
+                onChange={(e) => setGlobalQuery(e.target.value)}
+              />
+            </div>
+            <Button type="button" variant="secondary" onClick={runGlobalSearch} isLoading={globalLoading}>
+              Rechercher
+            </Button>
+          </div>
+          {globalResults && (
+            <div style={{ marginTop: "12px", padding: "12px", border: "1px solid #e5e7eb", borderRadius: "10px", background: "#f8fafc", fontSize: "13px", color: "#334155" }}>
+              <strong>Resultats:</strong>{" "}
+              Utilisateurs ({(globalResults.users || []).length}) - Modules ({(globalResults.modules || []).length}) - Notes ({(globalResults.notes || []).length}) - Reclamations ({(globalResults.claims || []).length})
+            </div>
+          )}
+        </div>
         <div
           style={{
             marginBottom: "20px",
